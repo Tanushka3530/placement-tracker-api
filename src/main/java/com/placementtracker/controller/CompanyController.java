@@ -1,8 +1,11 @@
+
 package com.placementtracker.controller;
 
 import java.util.List;
 
 import org.springframework.web.bind.annotation.*;
+
+import jakarta.validation.Valid;
 
 import com.placementtracker.entity.Company;
 import com.placementtracker.service.CompanyService;
@@ -17,29 +20,34 @@ public class CompanyController {
         this.companyService = companyService;
     }
 
+    // Add a company
     @PostMapping
-    public Company addCompany(@RequestBody Company company) {
+    public Company addCompany(@Valid @RequestBody Company company) {
         return companyService.addCompany(company);
     }
 
+    // Get all companies
     @GetMapping
     public List<Company> getAllCompanies() {
         return companyService.getAllCompanies();
     }
 
+    // Get company by ID
     @GetMapping("/{id}")
     public Company getCompanyById(@PathVariable Long id) {
         return companyService.getCompanyById(id);
     }
 
+    // Update company
     @PutMapping("/{id}")
     public Company updateCompany(
             @PathVariable Long id,
-            @RequestBody Company company) {
+            @Valid @RequestBody Company company) {
 
         return companyService.updateCompany(id, company);
     }
 
+    // Delete company
     @DeleteMapping("/{id}")
     public String deleteCompany(@PathVariable Long id) {
         companyService.deleteCompany(id);
