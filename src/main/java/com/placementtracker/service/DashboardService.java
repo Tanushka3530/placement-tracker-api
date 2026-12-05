@@ -7,10 +7,12 @@ import org.springframework.stereotype.Service;
 import com.placementtracker.dto.DashboardResponse;
 import com.placementtracker.entity.DsaProblem;
 import com.placementtracker.entity.StudySession;
-import com.placementtracker.repository.SubjectRepository;
+import com.placementtracker.entity.User;
+import com.placementtracker.repository.CompanyRepository;
 import com.placementtracker.repository.DsaRepository;
 import com.placementtracker.repository.StudyRepository;
-import com.placementtracker.repository.CompanyRepository;
+import com.placementtracker.repository.SubjectRepository;
+import com.placementtracker.repository.UserRepository;
 
 @Service
 public class DashboardService {
@@ -19,33 +21,43 @@ public class DashboardService {
     private final DsaRepository dsaRepository;
     private final StudyRepository studyRepository;
     private final CompanyRepository companyRepository;
+    private final UserRepository userRepository;
 
     public DashboardService(
             SubjectRepository subjectRepository,
             DsaRepository dsaRepository,
             StudyRepository studyRepository,
-            CompanyRepository companyRepository) {
+            CompanyRepository companyRepository,
+            UserRepository userRepository) {
 
         this.subjectRepository = subjectRepository;
         this.dsaRepository = dsaRepository;
         this.studyRepository = studyRepository;
         this.companyRepository = companyRepository;
+        this.userRepository = userRepository;
     }
 
-    public DashboardResponse getDashboardData() {
+    public DashboardResponse getDashboardData(String email) {
+
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new RuntimeException("User not found"));
+
+        Long userIdValue = user.getId();
+
+        if (userIdValue == null) {
+            throw new IllegalStateException("User ID cannot be null");
+        }
+
+        long userId = userIdValue;
 
         DashboardResponse response = new DashboardResponse();
 
-        // Count total subjects
-        response.setTotalSubjects(subjectRepository.count());
+        response.setTotalSubjects(subjectRepository.countByUser_Id(userId));
 
-        // Get all DSA problems
-        List<DsaProblem> problems = dsaRepository.findAll();
+        List<DsaProblem> problems = dsaRepository.findByUser_Id(userId);
 
-        // Count total DSA problems
         long totalProblems = problems.size();
 
-        // Count solved problems
         long solvedProblems = problems.stream()
                 .filter(problem -> Boolean.TRUE.equals(problem.getSolved()))
                 .count();
@@ -53,8 +65,7 @@ public class DashboardService {
         response.setTotalDsaProblems(totalProblems);
         response.setSolvedProblems(solvedProblems);
 
-        // Calculate solved percentage
-        double percentage = 0;
+        double percentage = 0.0;
 
         if (totalProblems > 0) {
             percentage = (solvedProblems * 100.0) / totalProblems;
@@ -62,17 +73,18 @@ public class DashboardService {
 
         response.setSolvedPercentage(percentage);
 
-        // Calculate total study hours
-        List<StudySession> sessions = studyRepository.findAll();
+        List<StudySession> sessions = studyRepository.findByUser_Id(userId);
 
         double totalHours = sessions.stream()
-                .mapToDouble(session -> session.getHours() == null ? 0.0 : session.getHours())
+                .mapToDouble(session -> {
+                    Double hours = session.getHours();
+                    return hours == null ? 0.0 : hours;
+                })
                 .sum();
 
         response.setTotalStudyHours(totalHours);
 
-        // Count total company applications
-        response.setTotalCompanies(companyRepository.count());
+        response.setTotalCompanies(companyRepository.countByUser_Id(userId));
 
         return response;
     }

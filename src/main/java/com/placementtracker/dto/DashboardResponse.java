@@ -2,66 +2,66 @@ package com.placementtracker.dto;
 
 public class DashboardResponse {
 
-    private Long totalSubjects;
+    private long totalSubjects;
 
-    private Long totalDsaProblems;
+    private long totalDsaProblems;
 
-    private Long solvedProblems;
+    private long solvedProblems;
 
-    private Double solvedPercentage;
+    private double solvedPercentage;
 
-    private Double totalStudyHours;
+    private double totalStudyHours;
 
-    private Long totalCompanies;
+    private long totalCompanies;
 
     public DashboardResponse() {
     }
 
-    public Long getTotalSubjects() {
+    public long getTotalSubjects() {
         return totalSubjects;
     }
 
-    public void setTotalSubjects(Long totalSubjects) {
+    public void setTotalSubjects(long totalSubjects) {
         this.totalSubjects = totalSubjects;
     }
 
-    public Long getTotalDsaProblems() {
+    public long getTotalDsaProblems() {
         return totalDsaProblems;
     }
 
-    public void setTotalDsaProblems(Long totalDsaProblems) {
+    public void setTotalDsaProblems(long totalDsaProblems) {
         this.totalDsaProblems = totalDsaProblems;
     }
 
-    public Long getSolvedProblems() {
+    public long getSolvedProblems() {
         return solvedProblems;
     }
 
-    public void setSolvedProblems(Long solvedProblems) {
+    public void setSolvedProblems(long solvedProblems) {
         this.solvedProblems = solvedProblems;
     }
 
-    public Double getSolvedPercentage() {
+    public double getSolvedPercentage() {
         return solvedPercentage;
     }
 
-    public void setSolvedPercentage(Double solvedPercentage) {
+    public void setSolvedPercentage(double solvedPercentage) {
         this.solvedPercentage = solvedPercentage;
     }
 
-    public Double getTotalStudyHours() {
+    public double getTotalStudyHours() {
         return totalStudyHours;
     }
 
-    public void setTotalStudyHours(Double totalStudyHours) {
+    public void setTotalStudyHours(double totalStudyHours) {
         this.totalStudyHours = totalStudyHours;
     }
 
-    public Long getTotalCompanies() {
+    public long getTotalCompanies() {
         return totalCompanies;
     }
 
-    public void setTotalCompanies(Long totalCompanies) {
+    public void setTotalCompanies(long totalCompanies) {
         this.totalCompanies = totalCompanies;
     }
 }

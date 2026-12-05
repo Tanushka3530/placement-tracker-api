@@ -1,5 +1,6 @@
 package com.placementtracker.controller;
 
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -18,7 +19,7 @@ public class DashboardController {
     }
 
     @GetMapping
-    public DashboardResponse getDashboard() {
-        return dashboardService.getDashboardData();
+    public DashboardResponse getDashboardData(Authentication authentication) {
+        return dashboardService.getDashboardData(authentication.getName());
     }
 }

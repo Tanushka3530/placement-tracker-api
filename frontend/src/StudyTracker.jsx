@@ -1,56 +1,150 @@
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Plus, Pencil, Trash2, X, BookOpen, Clock,
-  CalendarDays, TrendingUp, Activity, LoaderCircle
+  CalendarDays, TrendingUp, Activity, LoaderCircle,
+  RefreshCw, CheckCircle2
 } from 'lucide-react'
 import api from './api'
 
-const getLocalDate = () => {
-  const date = new Date()
+const getLocalDate = (date = new Date()) => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
-const initialForm = { studyDate: getLocalDate(), hours: '', activity: '' }
+const initialForm = {
+  studyDate: getLocalDate(),
+  hours: '',
+  activity: ''
+}
+
+function getErrorMessage(err, fallback) {
+  const data = err.response?.data
+
+  if (typeof data?.message === 'string') return data.message
+  if (typeof data?.error === 'string') return data.error
+
+  if (data?.errors && typeof data.errors === 'object') {
+    return Object.values(data.errors).join(', ')
+  }
+
+  if (err.response?.status === 401) {
+    return 'Your session has expired. Please log in again.'
+  }
+
+  if (err.response?.status === 403) {
+    return 'You are not authorized to perform this action.'
+  }
+
+  if (!err.response) {
+    return 'Unable to connect to the server. Please check your connection.'
+  }
+
+  return fallback
+}
 
 function StudyTracker() {
   const [sessions, setSessions] = useState([])
+
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [form, setForm] = useState(initialForm)
+
   const [error, setError] = useState('')
   const [pageError, setPageError] = useState('')
+  const [success, setSuccess] = useState('')
+
   const [loading, setLoading] = useState(false)
   const [fetching, setFetching] = useState(true)
   const [deletingId, setDeletingId] = useState(null)
 
+  // Used by Retry buttons.
+  const fetchSessions = useCallback(async () => {
+    setFetching(true)
+    setPageError('')
+
+    try {
+      const { data } = await api.get('/study')
+
+      if (!Array.isArray(data)) {
+        throw new Error('Invalid response received from server.')
+      }
+
+      setSessions(data)
+    } catch (err) {
+      setPageError(
+        getErrorMessage(
+          err,
+          'Unable to load study sessions. Please try again.'
+        )
+      )
+    } finally {
+      setFetching(false)
+    }
+  }, [])
+
+  // Initial API loading.
+  // State updates happen after the asynchronous request completes.
   useEffect(() => {
     let active = true
 
-    api.get('/study')
-      .then(({ data }) => {
-        if (active) setSessions(data)
-      })
-      .catch(() => {
-        if (active) setPageError('Unable to load study sessions. Please try again.')
-      })
-      .finally(() => {
-        if (active) setFetching(false)
-      })
+    const loadSessions = async () => {
+      try {
+        const { data } = await api.get('/study')
+
+        if (!Array.isArray(data)) {
+          throw new Error('Invalid response received from server.')
+        }
+
+        if (active) {
+          setSessions(data)
+          setPageError('')
+        }
+      } catch (err) {
+        if (active) {
+          setPageError(
+            getErrorMessage(
+              err,
+              'Unable to load study sessions. Please try again.'
+            )
+          )
+        }
+      } finally {
+        if (active) {
+          setFetching(false)
+        }
+      }
+    }
+
+    loadSessions()
 
     return () => {
       active = false
     }
   }, [])
 
-  const totalHours = sessions.reduce((sum, s) => sum + Number(s.hours || 0), 0)
-  const studyDays = new Set(sessions.map(s => s.studyDate)).size
-  const averageHours = sessions.length ? totalHours / sessions.length : 0
+  // Statistics
+
+  const totalHours = sessions.reduce(
+    (sum, session) => sum + Number(session.hours || 0),
+    0
+  )
+
+  const studyDays = new Set(
+    sessions.map(session => session.studyDate)
+  ).size
+
+  const averageHours = sessions.length
+    ? totalHours / sessions.length
+    : 0
 
   const sortedSessions = useMemo(
-    () => [...sessions].sort((a, b) => b.studyDate.localeCompare(a.studyDate)),
+    () => [...sessions].sort(
+      (a, b) => b.studyDate.localeCompare(a.studyDate)
+    ),
     [sessions]
   )
+
+  // Weekly activity
 
   const weeklyActivity = useMemo(() => {
     const days = []
@@ -59,15 +153,20 @@ function StudyTracker() {
       const date = new Date()
       date.setDate(date.getDate() - i)
 
-      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+      const key = getLocalDate(date)
 
       const hours = sessions
-        .filter(s => s.studyDate === key)
-        .reduce((sum, s) => sum + Number(s.hours || 0), 0)
+        .filter(session => session.studyDate === key)
+        .reduce(
+          (sum, session) => sum + Number(session.hours || 0),
+          0
+        )
 
       days.push({
         date: key,
-        label: date.toLocaleDateString('en-IN', { weekday: 'short' }),
+        label: date.toLocaleDateString('en-IN', {
+          weekday: 'short'
+        }),
         hours
       })
     }
@@ -75,26 +174,42 @@ function StudyTracker() {
     return days
   }, [sessions])
 
-  const weeklyTotal = weeklyActivity.reduce((sum, day) => sum + day.hours, 0)
-  const maxWeeklyHours = Math.max(...weeklyActivity.map(day => day.hours), 1)
+  const weeklyTotal = weeklyActivity.reduce(
+    (sum, day) => sum + day.hours,
+    0
+  )
+
+  const maxWeeklyHours = Math.max(
+    ...weeklyActivity.map(day => day.hours),
+    1
+  )
+
+  // Modal actions
 
   const openAddModal = () => {
     setEditingId(null)
-    setForm({ ...initialForm, studyDate: getLocalDate() })
+    setForm({
+      ...initialForm,
+      studyDate: getLocalDate()
+    })
     setError('')
     setPageError('')
+    setSuccess('')
     setShowModal(true)
   }
 
   const openEditModal = (session) => {
     setEditingId(session.id)
+
     setForm({
       studyDate: session.studyDate,
-      hours: session.hours,
+      hours: String(session.hours),
       activity: session.activity
     })
+
     setError('')
     setPageError('')
+    setSuccess('')
     setShowModal(true)
   }
 
@@ -103,91 +218,182 @@ function StudyTracker() {
 
     setShowModal(false)
     setEditingId(null)
-    setForm({ ...initialForm, studyDate: getLocalDate() })
+    setForm({
+      ...initialForm,
+      studyDate: getLocalDate()
+    })
     setError('')
   }
 
   const handleChange = (e) => {
+    const { name, value } = e.target
+
     setForm(previous => ({
       ...previous,
-      [e.target.name]: e.target.value
+      [name]: value
     }))
+
+    setError('')
   }
+
+  // Add / Edit session
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+
+    if (loading) return
+
     setError('')
+    setPageError('')
+    setSuccess('')
 
-    if (!form.studyDate || !form.hours || !form.activity.trim()) {
-      return setError('Please fill in all fields.')
-    }
-
+    const studyDate = form.studyDate
+    const activity = form.activity.trim()
     const hours = Number(form.hours)
 
+    if (!studyDate || !form.hours || !activity) {
+      setError('Please fill in all fields.')
+      return
+    }
+
+    // Validate date format and actual calendar date.
+    const dateParts = studyDate.split('-').map(Number)
+
+    if (
+      dateParts.length !== 3 ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(studyDate)
+    ) {
+      setError('Please enter a valid study date.')
+      return
+    }
+
+    const [year, month, day] = dateParts
+    const dateCheck = new Date(year, month - 1, day)
+
+    if (
+      dateCheck.getFullYear() !== year ||
+      dateCheck.getMonth() !== month - 1 ||
+      dateCheck.getDate() !== day
+    ) {
+      setError('Please enter a valid calendar date.')
+      return
+    }
+
     if (!Number.isFinite(hours) || hours < 0.1) {
-      return setError('Study hours must be at least 0.1.')
+      setError('Study hours must be at least 0.1.')
+      return
+    }
+
+    if (activity.length > 500) {
+      setError('Activity description cannot exceed 500 characters.')
+      return
     }
 
     const payload = {
-      studyDate: form.studyDate,
+      studyDate,
       hours,
-      activity: form.activity.trim()
+      activity
     }
 
     setLoading(true)
 
     try {
       if (editingId !== null) {
-        const { data } = await api.put(`/study/${editingId}`, payload)
+        const { data } = await api.put(
+          `/study/${editingId}`,
+          payload
+        )
 
         setSessions(previous =>
-          previous.map(s => s.id === editingId ? data : s)
+          previous.map(session =>
+            session.id === editingId ? data : session
+          )
         )
+
+        setSuccess('Study session updated successfully.')
       } else {
         const { data } = await api.post('/study', payload)
 
         setSessions(previous => [...previous, data])
+
+        setSuccess('Study session added successfully.')
       }
 
+      // Close modal only after successful save.
       setShowModal(false)
       setEditingId(null)
-      setForm({ ...initialForm, studyDate: getLocalDate() })
+      setForm({
+        ...initialForm,
+        studyDate: getLocalDate()
+      })
+      setError('')
+
     } catch (err) {
       setError(
-        err.response?.data?.message ||
-        'Unable to save the study session. Please try again.'
+        getErrorMessage(
+          err,
+          'Unable to save the study session. Please try again.'
+        )
       )
     } finally {
       setLoading(false)
     }
   }
 
+  // Delete session
+
   const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this study session?')) return
+    if (deletingId !== null || loading) return
+
+    const confirmed = window.confirm(
+      'Are you sure you want to delete this study session?'
+    )
+
+    if (!confirmed) return
 
     setPageError('')
+    setSuccess('')
     setDeletingId(id)
 
     try {
       await api.delete(`/study/${id}`)
-      setSessions(previous => previous.filter(s => s.id !== id))
-    } catch {
-      setPageError('Unable to delete the study session. Please try again.')
+
+      setSessions(previous =>
+        previous.filter(session => session.id !== id)
+      )
+
+      setSuccess('Study session deleted successfully.')
+
+    } catch (err) {
+      setPageError(
+        getErrorMessage(
+          err,
+          'Unable to delete the study session. Please try again.'
+        )
+      )
     } finally {
       setDeletingId(null)
     }
   }
 
-  const formatDate = (date) => date
-    ? new Date(`${date}T00:00:00`).toLocaleDateString('en-IN', {
+  const formatDate = (date) => {
+    if (!date) return '-'
+
+    return new Date(`${date}T00:00:00`).toLocaleDateString(
+      'en-IN',
+      {
         day: 'numeric',
         month: 'short',
         year: 'numeric'
-      })
-    : '-'
+      }
+    )
+  }
 
   return (
     <div style={styles.page}>
+
+      {/* HEADER */}
+
       <div style={styles.header}>
         <div>
           <h2 style={styles.title}>Study Tracker</h2>
@@ -196,23 +402,51 @@ function StudyTracker() {
           </p>
         </div>
 
-        <button style={styles.primaryButton} onClick={openAddModal}>
+        <button
+          style={styles.primaryButton}
+          onClick={openAddModal}
+          disabled={fetching}
+        >
           <Plus size={17} />
           Add Study Session
         </button>
       </div>
 
+      {/* ERROR AND SUCCESS MESSAGES */}
+
       {pageError && (
-        <div style={styles.errorBanner}>
-          {pageError}
-          <button
-            onClick={() => setPageError('')}
-            style={styles.dismiss}
-          >
-            <X size={15} />
-          </button>
+        <div style={styles.errorBanner} role="alert">
+          <span>{pageError}</span>
+
+          <div style={styles.messageActions}>
+            <button
+              onClick={fetchSessions}
+              style={styles.retryButton}
+              disabled={fetching}
+            >
+              <RefreshCw size={14} />
+              Retry
+            </button>
+
+            <button
+              onClick={() => setPageError('')}
+              style={styles.dismiss}
+              aria-label="Dismiss error"
+            >
+              <X size={15} />
+            </button>
+          </div>
         </div>
       )}
+
+      {success && (
+        <div style={styles.successBanner} role="status">
+          <CheckCircle2 size={16} />
+          {success}
+        </div>
+      )}
+
+      {/* STATISTICS */}
 
       <div style={styles.statsGrid}>
         {[
@@ -238,18 +472,30 @@ function StudyTracker() {
           }
         ].map(item => (
           <div style={styles.statCard} key={item.label}>
-            <div style={styles.statIcon}>{item.icon}</div>
-            <p style={styles.statLabel}>{item.label}</p>
-            <h2 style={styles.statNumber}>{item.value}</h2>
+            <div style={styles.statIcon}>
+              {item.icon}
+            </div>
+
+            <p style={styles.statLabel}>
+              {item.label}
+            </p>
+
+            <h2 style={styles.statNumber}>
+              {item.value}
+            </h2>
           </div>
         ))}
       </div>
+
+      {/* WEEKLY ACTIVITY */}
 
       <div style={styles.panel}>
         <div style={styles.panelHeader}>
           <div>
             <h3 style={styles.sectionTitle}>Last 7 Days</h3>
-            <p style={styles.subtitle}>Your daily study activity</p>
+            <p style={styles.subtitle}>
+              Your daily study activity
+            </p>
           </div>
 
           <div style={styles.weeklyTotal}>
@@ -262,7 +508,10 @@ function StudyTracker() {
           {weeklyActivity.map(day => (
             <div key={day.date} style={styles.chartColumn}>
               <span style={styles.barValue}>
-                {day.hours > 0 ? `${day.hours.toFixed(1)}h` : ''}
+                {day.hours > 0
+                  ? `${day.hours.toFixed(1)}h`
+                  : ''
+                }
               </span>
 
               <div style={styles.barTrack}>
@@ -270,24 +519,33 @@ function StudyTracker() {
                   style={{
                     ...styles.bar,
                     height: `${day.hours > 0
-                      ? Math.max((day.hours / maxWeeklyHours) * 100, 8)
+                      ? Math.max(
+                          (day.hours / maxWeeklyHours) * 100,
+                          8
+                        )
                       : 0}%`
                   }}
                   title={`${day.date}: ${day.hours.toFixed(1)} hours`}
                 />
               </div>
 
-              <span style={styles.dayLabel}>{day.label}</span>
+              <span style={styles.dayLabel}>
+                {day.label}
+              </span>
             </div>
           ))}
         </div>
       </div>
 
+      {/* STUDY HISTORY */}
+
       <div style={styles.panel}>
         <div style={styles.panelHeader}>
           <div>
             <h3 style={styles.sectionTitle}>Study History</h3>
-            <p style={styles.subtitle}>Your recorded study sessions</p>
+            <p style={styles.subtitle}>
+              Your recorded study sessions
+            </p>
           </div>
 
           <span style={styles.recordCount}>
@@ -300,11 +558,27 @@ function StudyTracker() {
             <LoaderCircle size={26} />
             Loading study sessions...
           </div>
+        ) : pageError && sessions.length === 0 ? (
+          <div style={styles.empty}>
+            <BookOpen size={30} />
+            <h3>Unable to load study sessions</h3>
+            <p>Please check your connection and try again.</p>
+
+            <button
+              style={styles.secondaryButton}
+              onClick={fetchSessions}
+            >
+              <RefreshCw size={15} />
+              Retry
+            </button>
+          </div>
         ) : sessions.length === 0 ? (
           <div style={styles.empty}>
             <BookOpen size={30} />
             <h3>No study sessions yet</h3>
-            <p>Add your first study session to get started.</p>
+            <p>
+              Add your first study session to get started.
+            </p>
 
             <button
               style={styles.secondaryButton}
@@ -319,8 +593,15 @@ function StudyTracker() {
             <table style={styles.table}>
               <thead>
                 <tr>
-                  {['Date', 'Activity', 'Study Hours', 'Actions'].map(x => (
-                    <th style={styles.th} key={x}>{x}</th>
+                  {[
+                    'Date',
+                    'Activity',
+                    'Study Hours',
+                    'Actions'
+                  ].map(item => (
+                    <th style={styles.th} key={item}>
+                      {item}
+                    </th>
                   ))}
                 </tr>
               </thead>
@@ -328,6 +609,7 @@ function StudyTracker() {
               <tbody>
                 {sortedSessions.map(session => (
                   <tr key={session.id}>
+
                     <td style={styles.td}>
                       <div style={styles.dateCell}>
                         <CalendarDays size={15} />
@@ -352,6 +634,8 @@ function StudyTracker() {
                           style={styles.iconButton}
                           onClick={() => openEditModal(session)}
                           title="Edit session"
+                          aria-label={`Edit session from ${formatDate(session.studyDate)}`}
+                          disabled={deletingId !== null}
                         >
                           <Pencil size={15} />
                         </button>
@@ -360,6 +644,7 @@ function StudyTracker() {
                           style={styles.iconButton}
                           onClick={() => handleDelete(session.id)}
                           title="Delete session"
+                          aria-label={`Delete session from ${formatDate(session.studyDate)}`}
                           disabled={deletingId !== null}
                         >
                           {deletingId === session.id
@@ -369,6 +654,7 @@ function StudyTracker() {
                         </button>
                       </div>
                     </td>
+
                   </tr>
                 ))}
               </tbody>
@@ -377,20 +663,24 @@ function StudyTracker() {
         )}
       </div>
 
+      {/* ADD / EDIT MODAL */}
+
       {showModal && (
         <div
           style={styles.overlay}
-          onMouseDown={e =>
-            e.target === e.currentTarget && closeModal()
-          }
+          onMouseDown={e => {
+            if (e.target === e.currentTarget) closeModal()
+          }}
         >
           <div style={styles.modal}>
+
             <div style={styles.modalHeader}>
               <div>
                 <h3 style={styles.modalTitle}>
                   {editingId !== null
                     ? 'Edit Study Session'
-                    : 'Add Study Session'}
+                    : 'Add Study Session'
+                  }
                 </h3>
 
                 <p style={styles.subtitle}>
@@ -402,13 +692,19 @@ function StudyTracker() {
                 style={styles.closeButton}
                 onClick={closeModal}
                 disabled={loading}
+                type="button"
+                aria-label="Close modal"
               >
                 <X size={19} />
               </button>
             </div>
 
             <form onSubmit={handleSubmit}>
-              <label style={styles.label}>Study Date</label>
+
+              <label style={styles.label}>
+                Study Date
+              </label>
+
               <input
                 style={styles.input}
                 type="date"
@@ -418,7 +714,10 @@ function StudyTracker() {
                 required
               />
 
-              <label style={styles.label}>Study Hours</label>
+              <label style={styles.label}>
+                Study Hours
+              </label>
+
               <input
                 style={styles.input}
                 type="number"
@@ -431,19 +730,29 @@ function StudyTracker() {
                 required
               />
 
-              <label style={styles.label}>Study Activity</label>
+              <label style={styles.label}>
+                Study Activity
+              </label>
+
               <textarea
                 style={styles.textarea}
                 name="activity"
                 value={form.activity}
                 onChange={handleChange}
                 placeholder="Example: Practised Java and solved 3 DSA problems"
-                rows="3"
+                rows={3}
+                maxLength={500}
                 required
               />
 
+              <p style={styles.characterCount}>
+                {form.activity.length}/500 characters
+              </p>
+
               {error && (
-                <p style={styles.formError}>{error}</p>
+                <p style={styles.formError} role="alert">
+                  {error}
+                </p>
               )}
 
               <div style={styles.modalActions}>
@@ -458,20 +767,26 @@ function StudyTracker() {
 
                 <button
                   type="submit"
-                  style={styles.primaryButton}
+                  style={{
+                    ...styles.primaryButton,
+                    opacity: loading ? 0.7 : 1
+                  }}
                   disabled={loading}
                 >
                   {loading
                     ? 'Saving...'
                     : editingId !== null
                       ? 'Update Session'
-                      : 'Save Session'}
+                      : 'Save Session'
+                  }
                 </button>
               </div>
+
             </form>
           </div>
         </div>
       )}
+
     </div>
   )
 }
@@ -741,12 +1056,42 @@ const styles = {
     fontSize: 13
   },
 
+  messageActions: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10
+  },
+
+  retryButton: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    background: 'transparent',
+    color: '#765344',
+    border: 'none',
+    fontWeight: 700,
+    cursor: 'pointer'
+  },
+
   dismiss: {
     display: 'flex',
     background: 'transparent',
     color: '#985E64',
     border: 'none',
     cursor: 'pointer'
+  },
+
+  successBanner: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    color: '#315C49',
+    background: '#E8F1EC',
+    border: '1px solid #C9DED1',
+    padding: 12,
+    borderRadius: 8,
+    marginBottom: 18,
+    fontSize: 13
   },
 
   overlay: {
@@ -824,6 +1169,13 @@ const styles = {
     resize: 'vertical',
     fontFamily: 'inherit',
     lineHeight: 1.5
+  },
+
+  characterCount: {
+    textAlign: 'right',
+    color: '#7B8794',
+    fontSize: 11,
+    margin: '5px 0 0'
   },
 
   formError: {

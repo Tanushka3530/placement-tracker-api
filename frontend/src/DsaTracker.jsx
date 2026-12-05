@@ -1,6 +1,15 @@
 
-import { useEffect, useState } from 'react'
-import { Plus, Pencil, Trash2, X, Code2, CheckCircle2, Circle } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  X,
+  Code2,
+  CheckCircle2,
+  Circle,
+  RefreshCw
+} from 'lucide-react'
 import api from './api'
 
 const initialForm = {
@@ -10,62 +19,152 @@ const initialForm = {
   solved: false
 }
 
+const validDifficulties = ['Easy', 'Medium', 'Hard']
+
+function getErrorMessage(err, fallback) {
+  const data = err.response?.data
+
+  if (typeof data?.message === 'string') return data.message
+  if (typeof data?.error === 'string') return data.error
+
+  if (data?.errors && typeof data.errors === 'object') {
+    return Object.values(data.errors).join(', ')
+  }
+
+  if (err.response?.status === 401) {
+    return 'Your session has expired. Please log in again.'
+  }
+
+  if (err.response?.status === 403) {
+    return 'You are not authorized to perform this action.'
+  }
+
+  if (!err.response) {
+    return 'Unable to connect to the server. Please check your connection.'
+  }
+
+  return fallback
+}
+
 function DsaTracker() {
   const [problems, setProblems] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
   const [formError, setFormError] = useState('')
+
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [formData, setFormData] = useState(initialForm)
-  const [saving, setSaving] = useState(false)
 
+  const [saving, setSaving] = useState(false)
+  const [deletingId, setDeletingId] = useState(null)
+  const [updatingId, setUpdatingId] = useState(null)
+
+  // Used by Retry buttons.
+  const fetchProblems = useCallback(async () => {
+    setLoading(true)
+    setError('')
+
+    try {
+      const { data } = await api.get('/dsa')
+
+      if (!Array.isArray(data)) {
+        throw new Error('Invalid response received from server.')
+      }
+
+      setProblems(data)
+    } catch (err) {
+      setError(
+        getErrorMessage(
+          err,
+          'Unable to load DSA problems. Please try again.'
+        )
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  // Initial API loading.
+  // State updates happen after the asynchronous request completes.
   useEffect(() => {
     let active = true
 
-    api.get('/dsa')
-      .then(({ data }) => {
-        if (active) setProblems(data)
-      })
-      .catch(() => {
-        if (active) setError('Unable to load DSA problems. Please check the backend.')
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
+    const loadProblems = async () => {
+      try {
+        const { data } = await api.get('/dsa')
+
+        if (!Array.isArray(data)) {
+          throw new Error('Invalid response received from server.')
+        }
+
+        if (active) {
+          setProblems(data)
+          setError('')
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            getErrorMessage(
+              err,
+              'Unable to load DSA problems. Please try again.'
+            )
+          )
+        }
+      } finally {
+        if (active) {
+          setLoading(false)
+        }
+      }
+    }
+
+    loadProblems()
 
     return () => {
       active = false
     }
   }, [])
 
+  // Statistics
+
   const solvedCount = problems.filter(p => p.solved).length
   const remainingCount = problems.length - solvedCount
+
   const percentage = problems.length
     ? Math.round((solvedCount / problems.length) * 100)
     : 0
+
+  // Modal actions
 
   const openAdd = () => {
     setEditingId(null)
     setFormData(initialForm)
     setFormError('')
+    setError('')
+    setSuccess('')
     setShowModal(true)
   }
 
   const openEdit = (problem) => {
     setEditingId(problem.id)
+
     setFormData({
       problemName: problem.problemName,
       topic: problem.topic,
       difficulty: problem.difficulty,
       solved: problem.solved
     })
+
     setFormError('')
+    setError('')
+    setSuccess('')
     setShowModal(true)
   }
 
   const closeModal = () => {
     if (saving) return
+
     setShowModal(false)
     setEditingId(null)
     setFormData(initialForm)
@@ -79,71 +178,158 @@ function DsaTracker() {
       ...previous,
       [name]: type === 'checkbox' ? checked : value
     }))
+
+    setFormError('')
   }
+
+  // Add / Edit problem
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+
+    if (saving) return
+
     setFormError('')
+    setError('')
+    setSuccess('')
 
-    if (!formData.problemName.trim()) {
-      return setFormError('Please enter the problem name.')
+    const problemName = formData.problemName.trim()
+    const topic = formData.topic.trim()
+    const difficulty = formData.difficulty
+
+    if (!problemName) {
+      setFormError('Please enter the problem name.')
+      return
     }
 
-    if (!formData.topic.trim()) {
-      return setFormError('Please enter the topic.')
+    if (!topic) {
+      setFormError('Please enter the topic.')
+      return
     }
 
-    if (!formData.difficulty) {
-      return setFormError('Please select the difficulty.')
+    if (!validDifficulties.includes(difficulty)) {
+      setFormError('Please select a valid difficulty.')
+      return
+    }
+
+    const duplicate = problems.some(problem => {
+      const sameName =
+        problem.problemName.trim().toLowerCase() ===
+        problemName.toLowerCase()
+
+      const sameTopic =
+        problem.topic.trim().toLowerCase() ===
+        topic.toLowerCase()
+
+      return sameName && sameTopic && problem.id !== editingId
+    })
+
+    if (duplicate) {
+      setFormError(
+        'This problem already exists under the selected topic.'
+      )
+      return
     }
 
     const payload = {
-      problemName: formData.problemName.trim(),
-      topic: formData.topic.trim(),
-      difficulty: formData.difficulty,
-      solved: formData.solved
+      problemName,
+      topic,
+      difficulty,
+      solved: Boolean(formData.solved)
     }
 
     setSaving(true)
 
     try {
       if (editingId !== null) {
-        const { data } = await api.put(`/dsa/${editingId}`, payload)
+        const { data } = await api.put(
+          `/dsa/${editingId}`,
+          payload
+        )
 
         setProblems(previous =>
-          previous.map(p => p.id === editingId ? data : p)
+          previous.map(problem =>
+            problem.id === editingId ? data : problem
+          )
         )
+
+        setSuccess('DSA problem updated successfully.')
       } else {
         const { data } = await api.post('/dsa', payload)
 
         setProblems(previous => [...previous, data])
+
+        setSuccess('DSA problem added successfully.')
       }
 
-      closeModal()
+      // Close the modal after a successful request.
+      // Do not use closeModal() here because saving is still true.
+      setShowModal(false)
+      setEditingId(null)
+      setFormData(initialForm)
+      setFormError('')
+
     } catch (err) {
       setFormError(
-        err.response?.data?.message ||
-        'Unable to save the problem. Please try again.'
+        getErrorMessage(
+          err,
+          'Unable to save the problem. Please try again.'
+        )
       )
     } finally {
       setSaving(false)
     }
   }
 
+  // Delete problem
+
   const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this DSA problem?')) {
-      return
-    }
+    if (deletingId !== null || saving || updatingId !== null) return
+
+    const confirmed = window.confirm(
+      'Are you sure you want to delete this DSA problem?'
+    )
+
+    if (!confirmed) return
+
+    setError('')
+    setSuccess('')
+    setDeletingId(id)
 
     try {
       await api.delete(`/dsa/${id}`)
-      setProblems(previous => previous.filter(p => p.id !== id))
-    } catch {
-      setError('Unable to delete the problem. Please try again.')
+
+      setProblems(previous =>
+        previous.filter(problem => problem.id !== id)
+      )
+
+      setSuccess('DSA problem deleted successfully.')
+
+    } catch (err) {
+      setError(
+        getErrorMessage(
+          err,
+          'Unable to delete the problem. Please try again.'
+        )
+      )
+    } finally {
+      setDeletingId(null)
     }
   }
 
+  // Update solved status
+
   const handleStatusChange = async (problem) => {
+    if (
+      updatingId !== null ||
+      deletingId !== null ||
+      saving
+    ) return
+
+    setError('')
+    setSuccess('')
+    setUpdatingId(problem.id)
+
     const payload = {
       problemName: problem.problemName,
       topic: problem.topic,
@@ -152,13 +338,30 @@ function DsaTracker() {
     }
 
     try {
-      const { data } = await api.put(`/dsa/${problem.id}`, payload)
+      const { data } = await api.put(
+        `/dsa/${problem.id}`,
+        payload
+      )
 
       setProblems(previous =>
         previous.map(p => p.id === problem.id ? data : p)
       )
-    } catch {
-      setError('Unable to update the problem status.')
+
+      setSuccess(
+        data.solved
+          ? 'Problem marked as solved!'
+          : 'Problem marked as unsolved.'
+      )
+
+    } catch (err) {
+      setError(
+        getErrorMessage(
+          err,
+          'Unable to update the problem status.'
+        )
+      )
+    } finally {
+      setUpdatingId(null)
     }
   }
 
@@ -175,6 +378,8 @@ function DsaTracker() {
   return (
     <div style={styles.page}>
 
+      {/* HEADER */}
+
       <div style={styles.header}>
         <div>
           <h2 style={styles.title}>DSA Tracker</h2>
@@ -183,12 +388,42 @@ function DsaTracker() {
           </p>
         </div>
 
-        <button style={styles.primaryButton} onClick={openAdd}>
-          <Plus size={17} /> Add Problem
+        <button
+          style={styles.primaryButton}
+          onClick={openAdd}
+          disabled={loading}
+        >
+          <Plus size={17} />
+          Add Problem
         </button>
       </div>
 
-      {error && <div style={styles.error}>{error}</div>}
+      {/* MESSAGES */}
+
+      {error && (
+        <div style={styles.error} role="alert">
+          <span>{error}</span>
+
+          <button
+            type="button"
+            onClick={fetchProblems}
+            disabled={loading}
+            style={styles.retryButton}
+          >
+            <RefreshCw size={14} />
+            Retry
+          </button>
+        </div>
+      )}
+
+      {success && (
+        <div style={styles.success} role="status">
+          <CheckCircle2 size={16} />
+          {success}
+        </div>
+      )}
+
+      {/* STATISTICS */}
 
       <div style={styles.statsGrid}>
 
@@ -212,12 +447,15 @@ function DsaTracker() {
 
       </div>
 
+      {/* PROGRESS */}
+
       <div style={styles.progressCard}>
         <div style={styles.progressHeader}>
           <div>
             <h3 style={styles.sectionTitle}>
               Problem-Solving Progress
             </h3>
+
             <p style={styles.subtitle}>
               Your overall DSA completion
             </p>
@@ -242,21 +480,42 @@ function DsaTracker() {
         </p>
       </div>
 
+      {/* PROBLEM TABLE */}
+
       <div style={styles.tableCard}>
         <div style={styles.tableHeader}>
           <h3 style={styles.sectionTitle}>Your Problems</h3>
+
           <span style={styles.countBadge}>
             {problems.length} Problems
           </span>
         </div>
 
         {loading ? (
-          <p style={styles.subtitle}>Loading DSA problems...</p>
+          <p style={styles.subtitle}>
+            Loading DSA problems...
+          </p>
+        ) : error && problems.length === 0 ? (
+          <div style={styles.empty}>
+            <Code2 size={36} />
+            <h3>Unable to load DSA problems</h3>
+            <p>Please check your connection and try again.</p>
+
+            <button
+              style={styles.primaryButton}
+              onClick={fetchProblems}
+            >
+              <RefreshCw size={15} />
+              Retry
+            </button>
+          </div>
         ) : problems.length === 0 ? (
           <div style={styles.empty}>
             <Code2 size={36} />
             <h3>No DSA problems added yet</h3>
-            <p>Click Add Problem to start tracking your practice.</p>
+            <p>
+              Click Add Problem to start tracking your practice.
+            </p>
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
@@ -280,6 +539,7 @@ function DsaTracker() {
               <tbody>
                 {problems.map(problem => (
                   <tr key={problem.id}>
+
                     <td style={styles.td}>
                       <strong>{problem.problemName}</strong>
                     </td>
@@ -306,11 +566,21 @@ function DsaTracker() {
                           background: problem.solved
                             ? 'rgba(212,141,145,0.25)'
                             : 'rgba(242,206,174,0.55)',
-                          color: '#1C2F4D'
+                          color: '#1C2F4D',
+                          opacity: updatingId === problem.id ? 0.6 : 1
                         }}
                         onClick={() => handleStatusChange(problem)}
+                        disabled={
+                          updatingId !== null ||
+                          deletingId !== null
+                        }
                       >
-                        {problem.solved ? 'Solved ✓' : 'Unsolved'}
+                        {updatingId === problem.id
+                          ? 'Updating...'
+                          : problem.solved
+                            ? 'Solved ✓'
+                            : 'Unsolved'
+                        }
                       </button>
                     </td>
 
@@ -320,6 +590,11 @@ function DsaTracker() {
                           style={styles.iconButton}
                           onClick={() => openEdit(problem)}
                           title="Edit problem"
+                          aria-label={`Edit ${problem.problemName}`}
+                          disabled={
+                            updatingId !== null ||
+                            deletingId !== null
+                          }
                         >
                           <Pencil size={16} />
                         </button>
@@ -328,11 +603,20 @@ function DsaTracker() {
                           style={styles.iconButton}
                           onClick={() => handleDelete(problem.id)}
                           title="Delete problem"
+                          aria-label={`Delete ${problem.problemName}`}
+                          disabled={
+                            updatingId !== null ||
+                            deletingId !== null
+                          }
                         >
-                          <Trash2 size={16} />
+                          {deletingId === problem.id
+                            ? <RefreshCw size={16} />
+                            : <Trash2 size={16} />
+                          }
                         </button>
                       </div>
                     </td>
+
                   </tr>
                 ))}
               </tbody>
@@ -341,59 +625,81 @@ function DsaTracker() {
         )}
       </div>
 
+      {/* ADD / EDIT MODAL */}
+
       {showModal && (
         <div
           style={styles.overlay}
-          onMouseDown={e =>
-            e.target === e.currentTarget && closeModal()
-          }
+          onMouseDown={e => {
+            if (e.target === e.currentTarget) closeModal()
+          }}
         >
           <div style={styles.modal}>
+
             <div style={styles.modalHeader}>
               <h3 style={styles.modalTitle}>
                 {editingId !== null
                   ? 'Edit DSA Problem'
-                  : 'Add DSA Problem'}
+                  : 'Add DSA Problem'
+                }
               </h3>
 
               <button
                 style={styles.closeButton}
                 onClick={closeModal}
                 disabled={saving}
+                type="button"
+                aria-label="Close modal"
               >
                 <X size={20} />
               </button>
             </div>
 
             <form onSubmit={handleSubmit}>
-              <label style={styles.label}>Problem Name</label>
+
+              <label style={styles.label}>
+                Problem Name
+              </label>
+
               <input
                 style={styles.input}
                 name="problemName"
                 value={formData.problemName}
                 onChange={handleChange}
                 placeholder="Example: Two Sum"
+                maxLength={150}
+                required
+                autoFocus
               />
 
-              <label style={styles.label}>Topic</label>
+              <label style={styles.label}>
+                Topic
+              </label>
+
               <input
                 style={styles.input}
                 name="topic"
                 value={formData.topic}
                 onChange={handleChange}
                 placeholder="Example: Arrays"
+                maxLength={100}
+                required
               />
 
-              <label style={styles.label}>Difficulty</label>
+              <label style={styles.label}>
+                Difficulty
+              </label>
+
               <select
                 style={styles.input}
                 name="difficulty"
                 value={formData.difficulty}
                 onChange={handleChange}
+                required
               >
-                <option>Easy</option>
-                <option>Medium</option>
-                <option>Hard</option>
+                <option value="Easy">Easy</option>
+                <option value="Medium">Medium</option>
+                <option value="Hard">Hard</option>
               </select>
 
               <label style={styles.checkboxLabel}>
@@ -407,7 +713,9 @@ function DsaTracker() {
               </label>
 
               {formError && (
-                <p style={styles.formError}>{formError}</p>
+                <p style={styles.formError} role="alert">
+                  {formError}
+                </p>
               )}
 
               <div style={styles.modalActions}>
@@ -422,16 +730,21 @@ function DsaTracker() {
 
                 <button
                   type="submit"
-                  style={styles.primaryButton}
+                  style={{
+                    ...styles.primaryButton,
+                    opacity: saving ? 0.7 : 1
+                  }}
                   disabled={saving}
                 >
                   {saving
                     ? 'Saving...'
                     : editingId !== null
                       ? 'Update Problem'
-                      : 'Add Problem'}
+                      : 'Add Problem'
+                  }
                 </button>
               </div>
+
             </form>
           </div>
         </div>
@@ -472,6 +785,7 @@ const styles = {
   primaryButton: {
     display: 'inline-flex',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
     background: '#1C2F4D',
     color: '#F2CEAE',
@@ -642,12 +956,41 @@ const styles = {
   },
 
   error: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 10,
     color: '#1C2F4D',
     background: 'rgba(242,206,174,0.55)',
     padding: 12,
     borderRadius: 8,
     marginBottom: 15,
     fontSize: 13
+  },
+
+  success: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    color: '#315C49',
+    background: '#E8F1EC',
+    border: '1px solid #C9DED1',
+    padding: 12,
+    borderRadius: 8,
+    marginBottom: 15,
+    fontSize: 13
+  },
+
+  retryButton: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    border: 'none',
+    background: 'transparent',
+    color: '#1C2F4D',
+    fontWeight: 700,
+    cursor: 'pointer'
   },
 
   overlay: {

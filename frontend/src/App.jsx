@@ -27,7 +27,8 @@ import {
   MapPin,
   BookMarked,
   Rocket,
-  Star
+  Star,
+  LogOut
 } from 'lucide-react'
 
 import {
@@ -55,7 +56,6 @@ const navigation = [
   { name: 'Companies', icon: BriefcaseBusiness }
 ]
 
-// Dashboard palette
 const progressColors = [
   '#93AEBF',
   '#1C2F4D',
@@ -101,7 +101,7 @@ function getGreeting() {
   return 'Good evening'
 }
 
-function App() {
+function App({ user, onLogout }) {
   const [activePage, setActivePage] = useState('Overview')
 
   const [dashboard, setDashboard] = useState(null)
@@ -117,18 +117,29 @@ function App() {
   const [profile, setProfile] = useState(() => {
     try {
       const savedProfile = localStorage.getItem('prepTrackProfile')
+      const previousProfile = savedProfile
+        ? JSON.parse(savedProfile)
+        : {}
 
-      return savedProfile
-        ? { ...defaultProfile, ...JSON.parse(savedProfile) }
-        : defaultProfile
+      return {
+        ...defaultProfile,
+        ...previousProfile,
+        name: user?.fullName || previousProfile.name || 'Student',
+        email: user?.email || previousProfile.email || ''
+      }
     } catch {
-      return defaultProfile
+      return {
+        ...defaultProfile,
+        name: user?.fullName || 'Student',
+        email: user?.email || ''
+      }
     }
   })
 
   const [editedProfile, setEditedProfile] = useState(profile)
   const [profileModalOpen, setProfileModalOpen] = useState(false)
 
+  // Save profile information in local storage
   useEffect(() => {
     try {
       localStorage.setItem('prepTrackProfile', JSON.stringify(profile))
@@ -137,6 +148,7 @@ function App() {
     }
   }, [profile])
 
+  // Fetch dashboard information
   useEffect(() => {
     if (activePage !== 'Overview') return
 
@@ -193,6 +205,7 @@ function App() {
     }
   }, [activePage])
 
+  // Weekly study activity
   const weeklyStudyData = useMemo(() => {
     const today = new Date()
 
@@ -224,12 +237,14 @@ function App() {
     0
   )
 
+  // Recent study sessions
   const recentStudySessions = useMemo(() => {
     return [...studySessions]
       .sort((a, b) => b.studyDate.localeCompare(a.studyDate))
       .slice(0, 4)
   }, [studySessions])
 
+  // Subject progress calculations
   const totalSubjectTopics = subjects.reduce(
     (total, subject) => total + Number(subject.totalTopics || 0),
     0
@@ -246,18 +261,120 @@ function App() {
       )
     : 0
 
+  // DSA progress calculation
   const dsaProgress = dashboard?.totalDsaProblems > 0
     ? Math.round(
         (dashboard.solvedProblems / dashboard.totalDsaProblems) * 100
       )
     : 0
 
+  // =========================================
+  // DYNAMIC WELCOME BANNER
+  // =========================================
+
+  const hasSubjects = subjects.length > 0
+
+  const hasStudyActivity =
+    studySessions.length > 0 ||
+    (dashboard?.totalDsaProblems || 0) > 0
+
+  const hasPreparationActivity =
+    hasSubjects || hasStudyActivity
+
+  const allGoalsCompleted =
+    hasPreparationActivity &&
+    totalSubjectTopics > 0 &&
+    completedSubjectTopics === totalSubjectTopics &&
+    (dashboard?.totalDsaProblems || 0) > 0 &&
+    dashboard?.solvedProblems === dashboard?.totalDsaProblems
+
+  const welcomeTitle = allGoalsCompleted
+    ? 'Amazing work!'
+    : hasStudyActivity
+      ? 'Continue learning'
+      : hasSubjects
+        ? 'Continue your preparation'
+        : 'Ready to start your preparation?'
+
+  const welcomeDescription = allGoalsCompleted
+    ? 'You have completed all your tracked goals. Keep challenging yourself and aim higher!'
+    : hasStudyActivity
+      ? 'Every problem you solve and every hour you study brings you closer to your dream career.'
+      : hasSubjects
+        ? 'Your preparation journey has started. Keep adding topics and build your learning consistency.'
+        : 'Your placement journey starts here. Add your first subject, set your goals and take the first step towards your dream career.'
+
+  const welcomeButtonText = allGoalsCompleted
+    ? 'Review Your Progress'
+    : hasPreparationActivity
+      ? 'Continue Preparing'
+      : 'Add Your First Subject'
+
+  const welcomeButtonPage = hasPreparationActivity
+    ? 'Study Tracker'
+    : 'Subjects'
+
+  // =========================================
+  // GETTING STARTED CHECKLIST
+  // =========================================
+
+  const profileCompleted = Boolean(
+    profile.name &&
+    profile.name !== 'Student' &&
+    profile.email &&
+    profile.college &&
+    profile.branch &&
+    profile.graduationYear
+  )
+
+  const gettingStartedSteps = [
+    {
+      title: 'Add your first subject',
+      description: 'Start by adding a subject you want to prepare for.',
+      completed: subjects.length > 0,
+      page: 'Subjects'
+    },
+    {
+      title: 'Add your first DSA problem',
+      description: 'Start tracking your coding practice.',
+      completed: (dashboard?.totalDsaProblems || 0) > 0,
+      page: 'DSA Tracker'
+    },
+    {
+      title: 'Record your first study session',
+      description: 'Keep track of your daily learning hours.',
+      completed: studySessions.length > 0,
+      page: 'Study Tracker'
+    },
+    {
+      title: 'Track your first company',
+      description: 'Add a company you are preparing for.',
+      completed: (dashboard?.totalCompanies || 0) > 0,
+      page: 'Companies'
+    },
+    {
+      title: 'Complete your student profile',
+      description: 'Add your college and academic details.',
+      completed: profileCompleted,
+      page: 'Overview',
+      profileAction: true
+    }
+  ]
+
+  const completedGettingStartedSteps =
+    gettingStartedSteps.filter(step => step.completed).length
+
+  const allGettingStartedCompleted =
+    completedGettingStartedSteps === gettingStartedSteps.length
+
+  // Today's date
   const todayLabel = new Date().toLocaleDateString('en-IN', {
     weekday: 'long',
     day: 'numeric',
     month: 'long'
   })
 
+  // Dashboard statistics
   const stats = [
     {
       title: 'Total Subjects',
@@ -301,6 +418,10 @@ function App() {
     }
   ]
 
+  // =========================================
+  // PROFILE FUNCTIONS
+  // =========================================
+
   const saveProfile = (event) => {
     event.preventDefault()
     setProfile(editedProfile)
@@ -319,8 +440,14 @@ function App() {
     }))
   }
 
+  // =========================================
+  // APPLICATION UI
+  // =========================================
+
   return (
     <div className="pt-layout">
+
+      {/* SIDEBAR */}
 
       <aside className="pt-sidebar">
 
@@ -402,7 +529,11 @@ function App() {
 
       </aside>
 
+      {/* MAIN CONTENT */}
+
       <main className="pt-main">
+
+        {/* TOPBAR */}
 
         <header className="pt-topbar">
 
@@ -452,9 +583,23 @@ function App() {
               </div>
             </button>
 
+            <button
+              className="pt-logout-button"
+              onClick={onLogout}
+              type="button"
+              title="Logout"
+            >
+              <LogOut size={17} />
+              <span>Logout</span>
+            </button>
+
           </div>
 
         </header>
+
+        {/* =========================================
+            DASHBOARD OVERVIEW
+        ========================================= */}
 
         {activePage === 'Overview' ? (
 
@@ -479,23 +624,26 @@ function App() {
                   <span className="pt-wave"> 👋</span>
                 </h1>
 
+                <h2 className="pt-dynamic-welcome-title">
+                  {welcomeTitle}
+                </h2>
+
                 <p>
-                  Every problem you solve and every hour you study
-                  brings you one step closer to your dream career.
+                  {welcomeDescription}
                 </p>
 
                 <button
                   className="pt-welcome-button"
-                  onClick={() => setActivePage('Study Tracker')}
+                  onClick={() => setActivePage(welcomeButtonPage)}
                   type="button"
                 >
-                  Continue preparing
+                  {welcomeButtonText}
                   <ArrowUpRight size={17} />
                 </button>
 
               </div>
 
-              {/* ANIMATED STUDENT STUDY ILLUSTRATION */}
+              {/* STUDENT ILLUSTRATION */}
 
               <div className="pt-welcome-art" aria-hidden="true">
 
@@ -564,7 +712,112 @@ function App() {
 
             </section>
 
-            {/* SECTION HEADING */}
+            {/* =========================================
+                GETTING STARTED CHECKLIST
+            ========================================= */}
+
+            {!dashboardLoading &&
+              !subjectsLoading &&
+              !dashboardError &&
+              !subjectsError &&
+              !allGettingStartedCompleted && (
+
+                <section className="pt-getting-started">
+
+                  <div className="pt-getting-started-header">
+
+                    <div className="pt-getting-started-title">
+
+                      <div className="pt-getting-started-icon">
+                        <Rocket size={20} />
+                      </div>
+
+                      <div>
+                        <h2>Getting Started</h2>
+                        <p>
+                          Complete these steps to set up your placement journey.
+                        </p>
+                      </div>
+
+                    </div>
+
+                    <span className="pt-checklist-count">
+                      {completedGettingStartedSteps}/5 completed
+                    </span>
+
+                  </div>
+
+                  <div className="pt-checklist-progress">
+                    <div
+                      className="pt-checklist-progress-fill"
+                      style={{
+                        width: `${
+                          (completedGettingStartedSteps / 5) * 100
+                        }%`
+                      }}
+                    />
+                  </div>
+
+                  <div className="pt-checklist-items">
+
+                    {gettingStartedSteps.map((step, index) => (
+
+                      <div
+                        className={`pt-checklist-item ${
+                          step.completed ? 'completed' : ''
+                        }`}
+                        key={step.title}
+                      >
+
+                        <div className="pt-checklist-status">
+                          {step.completed ? (
+                            <CheckCircle2 size={22} />
+                          ) : (
+                            <span>{index + 1}</span>
+                          )}
+                        </div>
+
+                        <div className="pt-checklist-details">
+                          <strong>{step.title}</strong>
+                          <p>{step.description}</p>
+                        </div>
+
+                        {step.completed ? (
+
+                          <span className="pt-checklist-done">
+                            Completed
+                          </span>
+
+                        ) : (
+
+                          <button
+                            className="pt-checklist-action"
+                            onClick={() => {
+                              if (step.profileAction) {
+                                openProfileEditor()
+                              } else {
+                                setActivePage(step.page)
+                              }
+                            }}
+                            type="button"
+                          >
+                            Start
+                            <ArrowUpRight size={15} />
+                          </button>
+
+                        )}
+
+                      </div>
+
+                    ))}
+
+                  </div>
+
+                </section>
+
+              )}
+
+            {/* DASHBOARD SECTION HEADING */}
 
             <div className="pt-section-heading">
 
@@ -619,9 +872,11 @@ function App() {
 
             </section>
 
-            {/* CHARTS */}
+            {/* ANALYTICS */}
 
             <section className="pt-analytics-grid">
+
+              {/* WEEKLY STUDY ACTIVITY */}
 
               <div className="pt-panel pt-weekly-panel">
 
@@ -702,6 +957,8 @@ function App() {
                 </div>
 
               </div>
+
+              {/* SUBJECT PROGRESS */}
 
               <div className="pt-panel pt-progress-panel">
 
@@ -806,9 +1063,11 @@ function App() {
 
             </section>
 
-            {/* RECENT ACTIVITY AND SUMMARY */}
+            {/* BOTTOM DASHBOARD PANELS */}
 
             <section className="pt-bottom-grid">
+
+              {/* RECENT STUDY SESSIONS */}
 
               <div className="pt-panel pt-activity-panel">
 
@@ -892,6 +1151,8 @@ function App() {
                 )}
 
               </div>
+
+              {/* PREPARATION SUMMARY */}
 
               <div className="pt-panel pt-summary-panel">
 
@@ -1024,7 +1285,9 @@ function App() {
 
       </main>
 
-      {/* PROFILE EDIT MODAL */}
+      {/* =========================================
+          PROFILE EDIT MODAL
+      ========================================= */}
 
       {profileModalOpen && (
 

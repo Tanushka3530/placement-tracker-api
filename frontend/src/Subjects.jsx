@@ -1,5 +1,14 @@
-import { useEffect, useState } from 'react'
-import { Plus, Pencil, Trash2, X, BookOpen, CheckCircle2 } from 'lucide-react'
+
+import { useCallback, useEffect, useState } from 'react'
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  X,
+  BookOpen,
+  CheckCircle2,
+  RefreshCw
+} from 'lucide-react'
 import api from './api'
 
 const initialForm = {
@@ -8,57 +17,148 @@ const initialForm = {
   completedTopics: ''
 }
 
+function getErrorMessage(err, fallback) {
+  const data = err.response?.data
+
+  if (typeof data?.message === 'string') return data.message
+  if (typeof data?.error === 'string') return data.error
+
+  if (data?.errors && typeof data.errors === 'object') {
+    return Object.values(data.errors).join(', ')
+  }
+
+  if (err.response?.status === 401) {
+    return 'Your session has expired. Please log in again.'
+  }
+
+  if (err.response?.status === 403) {
+    return 'You are not authorized to perform this action.'
+  }
+
+  if (!err.response) {
+    return 'Unable to connect to the server. Please check your connection.'
+  }
+
+  return fallback
+}
+
 function Subjects() {
   const [subjects, setSubjects] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
   const [formError, setFormError] = useState('')
+
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [formData, setFormData] = useState(initialForm)
-  const [saving, setSaving] = useState(false)
 
+  const [saving, setSaving] = useState(false)
+  const [deletingId, setDeletingId] = useState(null)
+
+  // Used by the Retry button.
+  const fetchSubjects = useCallback(async () => {
+    setLoading(true)
+    setError('')
+
+    try {
+      const { data } = await api.get('/subjects')
+
+      if (!Array.isArray(data)) {
+        throw new Error('Invalid response received from server.')
+      }
+
+      setSubjects(data)
+    } catch (err) {
+      setError(
+        getErrorMessage(err, 'Unable to load subjects. Please try again.')
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  // Initial API loading.
+  // State updates happen after the asynchronous request completes.
   useEffect(() => {
     let active = true
 
-    api.get('/subjects')
-      .then(({ data }) => {
-        if (active) setSubjects(data)
-      })
-      .catch(() => {
-        if (active) setError('Unable to load subjects. Please try again.')
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
+    const loadSubjects = async () => {
+      try {
+        const { data } = await api.get('/subjects')
 
-    return () => { active = false }
+        if (!Array.isArray(data)) {
+          throw new Error('Invalid response received from server.')
+        }
+
+        if (active) {
+          setSubjects(data)
+          setError('')
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            getErrorMessage(
+              err,
+              'Unable to load subjects. Please try again.'
+            )
+          )
+        }
+      } finally {
+        if (active) {
+          setLoading(false)
+        }
+      }
+    }
+
+    loadSubjects()
+
+    return () => {
+      active = false
+    }
   }, [])
 
-  const totalTopics = subjects.reduce((sum, s) => sum + Number(s.totalTopics || 0), 0)
-  const completedTopics = subjects.reduce((sum, s) => sum + Number(s.completedTopics || 0), 0)
-  const progress = totalTopics ? Math.round((completedTopics / totalTopics) * 100) : 0
+  const totalTopics = subjects.reduce(
+    (sum, subject) => sum + Number(subject.totalTopics || 0),
+    0
+  )
+
+  const completedTopics = subjects.reduce(
+    (sum, subject) => sum + Number(subject.completedTopics || 0),
+    0
+  )
+
+  const progress = totalTopics
+    ? Math.round((completedTopics / totalTopics) * 100)
+    : 0
 
   const openAdd = () => {
     setEditingId(null)
     setFormData(initialForm)
     setFormError('')
+    setError('')
+    setSuccess('')
     setShowModal(true)
   }
 
   const openEdit = (subject) => {
     setEditingId(subject.id)
+
     setFormData({
       name: subject.name,
-      totalTopics: subject.totalTopics,
-      completedTopics: subject.completedTopics
+      totalTopics: String(subject.totalTopics),
+      completedTopics: String(subject.completedTopics)
     })
+
     setFormError('')
+    setError('')
+    setSuccess('')
     setShowModal(true)
   }
 
   const closeModal = () => {
     if (saving) return
+
     setShowModal(false)
     setEditingId(null)
     setFormData(initialForm)
@@ -66,71 +166,187 @@ function Subjects() {
   }
 
   const handleChange = (e) => {
+    const { name, value } = e.target
+
     setFormData(previous => ({
       ...previous,
-      [e.target.name]: e.target.value
+      [name]: value
     }))
+
+    setFormError('')
   }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+
+    if (saving) return
+
     setFormError('')
+    setError('')
+    setSuccess('')
 
     const name = formData.name.trim()
     const total = Number(formData.totalTopics)
     const completed = Number(formData.completedTopics)
 
-    if (!name) return setFormError('Please enter the subject name.')
-    if (!Number.isInteger(total) || total < 1) {
-      return setFormError('Total topics must be at least 1.')
-    }
-    if (!Number.isInteger(completed) || completed < 0 || completed > total) {
-      return setFormError('Completed topics must be between 0 and total topics.')
+    if (!name) {
+      setFormError('Please enter the subject name.')
+      return
     }
 
-    const payload = { name, totalTopics: total, completedTopics: completed }
+    if (!Number.isInteger(total) || total < 1) {
+      setFormError('Total topics must be at least 1.')
+      return
+    }
+
+    if (
+      !Number.isInteger(completed) ||
+      completed < 0 ||
+      completed > total
+    ) {
+      setFormError(
+        'Completed topics must be between 0 and total topics.'
+      )
+      return
+    }
+
+    const duplicateSubject = subjects.some(subject => {
+      const sameName =
+        subject.name.trim().toLowerCase() === name.toLowerCase()
+
+      const isDifferentSubject = subject.id !== editingId
+
+      return sameName && isDifferentSubject
+    })
+
+    if (duplicateSubject) {
+      setFormError('This subject already exists. Please use another name.')
+      return
+    }
+
+    const payload = {
+      name,
+      totalTopics: total,
+      completedTopics: completed
+    }
 
     setSaving(true)
+
     try {
       if (editingId !== null) {
-        const { data } = await api.put(`/subjects/${editingId}`, payload)
-        setSubjects(previous => previous.map(s => s.id === editingId ? data : s))
+        const { data } = await api.put(
+          `/subjects/${editingId}`,
+          payload
+        )
+
+        setSubjects(previous =>
+          previous.map(subject =>
+            subject.id === editingId ? data : subject
+          )
+        )
+
+        setSuccess('Subject updated successfully.')
       } else {
         const { data } = await api.post('/subjects', payload)
+
         setSubjects(previous => [...previous, data])
+
+        setSuccess('Subject added successfully.')
       }
-      closeModal()
+
+      // Close the modal after a successful save.
+      setShowModal(false)
+      setEditingId(null)
+      setFormData(initialForm)
+      setFormError('')
     } catch (err) {
-      setFormError(err.response?.data?.message || 'Unable to save subject. Please try again.')
+      setFormError(
+        getErrorMessage(err, 'Unable to save subject. Please try again.')
+      )
     } finally {
       setSaving(false)
     }
   }
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this subject?')) return
+    if (deletingId !== null) return
+
+    const confirmed = window.confirm(
+      'Are you sure you want to delete this subject?'
+    )
+
+    if (!confirmed) return
+
+    setError('')
+    setSuccess('')
+    setDeletingId(id)
 
     try {
       await api.delete(`/subjects/${id}`)
-      setSubjects(previous => previous.filter(s => s.id !== id))
-    } catch {
-      setError('Unable to delete subject. Please try again.')
+
+      setSubjects(previous =>
+        previous.filter(subject => subject.id !== id)
+      )
+
+      setSuccess('Subject deleted successfully.')
+    } catch (err) {
+      setError(
+        getErrorMessage(err, 'Unable to delete subject. Please try again.')
+      )
+    } finally {
+      setDeletingId(null)
     }
   }
 
   return (
     <div style={styles.page}>
+
+      {/* HEADER */}
+
       <div style={styles.header}>
         <div>
           <h2 style={styles.title}>Subject Tracker</h2>
-          <p style={styles.subtitle}>Organise your subjects and monitor topic completion.</p>
+          <p style={styles.subtitle}>
+            Organise your subjects and monitor topic completion.
+          </p>
         </div>
-        <button style={styles.primaryButton} onClick={openAdd}>
-          <Plus size={17} /> Add Subject
+
+        <button
+          style={styles.primaryButton}
+          onClick={openAdd}
+          disabled={loading}
+        >
+          <Plus size={17} />
+          Add Subject
         </button>
       </div>
 
-      {error && <div style={styles.error}>{error}</div>}
+      {/* SUCCESS AND ERROR MESSAGES */}
+
+      {error && (
+        <div style={styles.error} role="alert">
+          {error}
+
+          <button
+            type="button"
+            onClick={fetchSubjects}
+            disabled={loading}
+            style={styles.retryButton}
+          >
+            <RefreshCw size={14} />
+            Retry
+          </button>
+        </div>
+      )}
+
+      {success && (
+        <div style={styles.success} role="status">
+          <CheckCircle2 size={16} />
+          {success}
+        </div>
+      )}
+
+      {/* STATISTICS */}
 
       <div style={styles.statsGrid}>
         {[
@@ -141,111 +357,279 @@ function Subjects() {
         ].map(([label, value], index) => (
           <div style={styles.statCard} key={label}>
             <div style={styles.statIcon}>
-              {index === 2 ? <CheckCircle2 size={20} /> : <BookOpen size={20} />}
+              {index === 2
+                ? <CheckCircle2 size={20} />
+                : <BookOpen size={20} />
+              }
             </div>
+
             <p style={styles.statLabel}>{label}</p>
             <h2 style={styles.statValue}>{value}</h2>
           </div>
         ))}
       </div>
 
+      {/* OVERALL PROGRESS */}
+
       <div style={styles.overallCard}>
         <div style={styles.overallHeader}>
           <div>
-            <h3 style={styles.sectionTitle}>Overall Preparation Progress</h3>
-            <p style={styles.subtitle}>Your completed topics across all subjects</p>
+            <h3 style={styles.sectionTitle}>
+              Overall Preparation Progress
+            </h3>
+
+            <p style={styles.subtitle}>
+              Your completed topics across all subjects
+            </p>
           </div>
-          <strong style={styles.progressNumber}>{progress}%</strong>
+
+          <strong style={styles.progressNumber}>
+            {progress}%
+          </strong>
         </div>
+
         <div style={styles.progressTrack}>
-          <div style={{ ...styles.progressFill, width: `${progress}%` }} />
+          <div
+            style={{
+              ...styles.progressFill,
+              width: `${progress}%`
+            }}
+          />
         </div>
-        <p style={styles.progressCaption}>{completedTopics} of {totalTopics} topics completed</p>
+
+        <p style={styles.progressCaption}>
+          {completedTopics} of {totalTopics} topics completed
+        </p>
       </div>
+
+      {/* SUBJECT LIST */}
 
       <div style={styles.sectionHeader}>
         <h3 style={styles.sectionTitle}>Your Subjects</h3>
-        <span style={styles.countBadge}>{subjects.length} Subjects</span>
+
+        <span style={styles.countBadge}>
+          {subjects.length} Subjects
+        </span>
       </div>
 
       {loading ? (
         <p style={styles.subtitle}>Loading subjects...</p>
+      ) : error && subjects.length === 0 ? (
+        <div style={styles.empty}>
+          <BookOpen size={35} />
+          <h3>Unable to load subjects</h3>
+          <p>Please check your connection and try again.</p>
+
+          <button
+            style={styles.primaryButton}
+            onClick={fetchSubjects}
+          >
+            <RefreshCw size={15} />
+            Retry
+          </button>
+        </div>
       ) : subjects.length === 0 ? (
         <div style={styles.empty}>
           <BookOpen size={35} />
           <h3>No subjects added yet</h3>
-          <p>Add your first subject to start tracking your preparation.</p>
+          <p>
+            Add your first subject to start tracking your preparation.
+          </p>
         </div>
       ) : (
         <div style={styles.subjectGrid}>
           {subjects.map(subject => {
             const percent = subject.totalTopics
-              ? Math.round((subject.completedTopics / subject.totalTopics) * 100)
+              ? Math.round(
+                  (subject.completedTopics / subject.totalTopics) * 100
+                )
               : 0
 
             return (
               <div style={styles.subjectCard} key={subject.id}>
+
                 <div style={styles.subjectTop}>
-                  <div style={styles.subjectIcon}><BookOpen size={21} /></div>
+                  <div style={styles.subjectIcon}>
+                    <BookOpen size={21} />
+                  </div>
+
                   <div style={styles.actions}>
-                    <button style={styles.iconButton} onClick={() => openEdit(subject)} title="Edit">
+                    <button
+                      style={styles.iconButton}
+                      onClick={() => openEdit(subject)}
+                      title="Edit"
+                      aria-label={`Edit ${subject.name}`}
+                      disabled={deletingId !== null}
+                    >
                       <Pencil size={16} />
                     </button>
-                    <button style={styles.iconButton} onClick={() => handleDelete(subject.id)} title="Delete">
-                      <Trash2 size={16} />
+
+                    <button
+                      style={styles.iconButton}
+                      onClick={() => handleDelete(subject.id)}
+                      title="Delete"
+                      aria-label={`Delete ${subject.name}`}
+                      disabled={deletingId !== null}
+                    >
+                      {deletingId === subject.id
+                        ? <RefreshCw size={16} />
+                        : <Trash2 size={16} />
+                      }
                     </button>
                   </div>
                 </div>
 
-                <h3 style={styles.subjectName}>{subject.name}</h3>
+                <h3 style={styles.subjectName}>
+                  {subject.name}
+                </h3>
+
                 <div style={styles.subjectDetails}>
-                  <span>{subject.completedTopics} of {subject.totalTopics} topics</span>
+                  <span>
+                    {subject.completedTopics} of {subject.totalTopics} topics
+                  </span>
+
                   <strong>{percent}%</strong>
                 </div>
+
                 <div style={styles.progressTrack}>
-                  <div style={{ ...styles.progressFill, width: `${percent}%` }} />
+                  <div
+                    style={{
+                      ...styles.progressFill,
+                      width: `${percent}%`
+                    }}
+                  />
                 </div>
-                {percent === 100 && <span style={styles.completedBadge}>Completed</span>}
+
+                {percent === 100 && (
+                  <span style={styles.completedBadge}>
+                    Completed
+                  </span>
+                )}
+
               </div>
             )
           })}
         </div>
       )}
 
+      {/* ADD / EDIT MODAL */}
+
       {showModal && (
-        <div style={styles.overlay} onMouseDown={e => e.target === e.currentTarget && closeModal()}>
+        <div
+          style={styles.overlay}
+          onMouseDown={e => {
+            if (e.target === e.currentTarget) closeModal()
+          }}
+        >
           <div style={styles.modal}>
+
             <div style={styles.modalHeader}>
-              <h3 style={styles.modalTitle}>{editingId !== null ? 'Edit Subject' : 'Add Subject'}</h3>
-              <button style={styles.closeButton} onClick={closeModal} disabled={saving}><X size={20} /></button>
+              <h3 style={styles.modalTitle}>
+                {editingId !== null ? 'Edit Subject' : 'Add Subject'}
+              </h3>
+
+              <button
+                style={styles.closeButton}
+                onClick={closeModal}
+                disabled={saving}
+                type="button"
+                aria-label="Close modal"
+              >
+                <X size={20} />
+              </button>
             </div>
 
             <form onSubmit={handleSubmit}>
-              <label style={styles.label}>Subject Name</label>
-              <input style={styles.input} name="name" value={formData.name} onChange={handleChange} placeholder="Example: Java" />
 
-              <label style={styles.label}>Total Topics</label>
-              <input style={styles.input} type="number" min="1" name="totalTopics" value={formData.totalTopics} onChange={handleChange} placeholder="Example: 20" />
+              <label style={styles.label}>
+                Subject Name
+              </label>
 
-              <label style={styles.label}>Completed Topics</label>
-              <input style={styles.input} type="number" min="0" name="completedTopics" value={formData.completedTopics} onChange={handleChange} placeholder="Example: 5" />
+              <input
+                style={styles.input}
+                name="name"
+                value={formData.name}
+                onChange={handleChange}
+                placeholder="Example: Java"
+                maxLength={100}
+                required
+                autoFocus
+              />
 
-              {formError && <p style={styles.formError}>{formError}</p>}
+              <label style={styles.label}>
+                Total Topics
+              </label>
+
+              <input
+                style={styles.input}
+                type="number"
+                min="1"
+                step="1"
+                name="totalTopics"
+                value={formData.totalTopics}
+                onChange={handleChange}
+                placeholder="Example: 20"
+                required
+              />
+
+              <label style={styles.label}>
+                Completed Topics
+              </label>
+
+              <input
+                style={styles.input}
+                type="number"
+                min="0"
+                step="1"
+                name="completedTopics"
+                value={formData.completedTopics}
+                onChange={handleChange}
+                placeholder="Example: 5"
+                required
+              />
+
+              {formError && (
+                <p style={styles.formError} role="alert">
+                  {formError}
+                </p>
+              )}
 
               <div style={styles.modalActions}>
-                <button type="button" style={styles.cancelButton} onClick={closeModal} disabled={saving}>Cancel</button>
-                <button type="submit" style={styles.primaryButton} disabled={saving}>
-                  {saving ? 'Saving...' : editingId !== null ? 'Update Subject' : 'Add Subject'}
+                <button
+                  type="button"
+                  style={styles.cancelButton}
+                  onClick={closeModal}
+                  disabled={saving}
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  style={{
+                    ...styles.primaryButton,
+                    opacity: saving ? 0.7 : 1,
+                    cursor: saving ? 'not-allowed' : 'pointer'
+                  }}
+                  disabled={saving}
+                >
+                  {saving
+                    ? 'Saving...'
+                    : editingId !== null
+                      ? 'Update Subject'
+                      : 'Add Subject'
+                  }
                 </button>
               </div>
+
             </form>
           </div>
         </div>
       )}
+
     </div>
   )
 }
-
 
 const styles = {
   page: {
@@ -481,7 +865,36 @@ const styles = {
     padding: 12,
     borderRadius: 8,
     marginBottom: 15,
+    fontSize: 13,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 10
+  },
+
+  success: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    color: '#315C49',
+    background: '#E8F1EC',
+    border: '1px solid #C9DED1',
+    padding: 12,
+    borderRadius: 8,
+    marginBottom: 15,
     fontSize: 13
+  },
+
+  retryButton: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    border: 'none',
+    background: 'transparent',
+    color: '#1C2F4D',
+    fontWeight: 700,
+    cursor: 'pointer'
   },
 
   overlay: {
@@ -571,6 +984,5 @@ const styles = {
     fontWeight: 600
   }
 }
-
 
 export default Subjects

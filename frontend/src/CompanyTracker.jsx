@@ -1,7 +1,13 @@
 
 import { useEffect, useState } from 'react'
 import {
-  Building2, Plus, Pencil, Trash2, X, BriefcaseBusiness
+  Building2,
+  Plus,
+  Pencil,
+  Trash2,
+  X,
+  BriefcaseBusiness,
+  RefreshCw
 } from 'lucide-react'
 import api from './api'
 
@@ -20,6 +26,41 @@ const statusOptions = [
   'Rejected',
   'Offer Received'
 ]
+
+const getErrorMessage = (err, fallback) => {
+  if (!err.response) {
+    return 'Unable to connect to the server. Please check whether the backend is running.'
+  }
+
+  const status = err.response.status
+  const data = err.response.data
+
+  if (status === 401) {
+    return 'Your session has expired. Please log in again.'
+  }
+
+  if (status === 403) {
+    return 'You do not have permission to perform this action.'
+  }
+
+  if (status === 404) {
+    return 'The requested company was not found.'
+  }
+
+  if (status === 400) {
+    return data?.message || 'Please check the information you entered.'
+  }
+
+  if (data?.message) {
+    return data.message
+  }
+
+  if (data?.error) {
+    return data.error
+  }
+
+  return fallback
+}
 
 const getStatusStyle = (status) => {
   const completed = ['Selected', 'Offer Received'].includes(status)
@@ -67,54 +108,117 @@ const getStatusStyle = (status) => {
 function CompanyTracker() {
   const [companies, setCompanies] = useState([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+
+  const [pageError, setPageError] = useState('')
+  const [formError, setFormError] = useState('')
+
   const [showModal, setShowModal] = useState(false)
   const [editingCompany, setEditingCompany] = useState(null)
   const [formData, setFormData] = useState(emptyForm)
-  const [saving, setSaving] = useState(false)
 
+  const [saving, setSaving] = useState(false)
+  const [deletingId, setDeletingId] = useState(null)
+
+  // Initial data loading.
+  // State updates happen after the API request, not directly inside the effect.
   useEffect(() => {
     let active = true
 
-    api.get('/companies')
-      .then(({ data }) => {
-        if (active) setCompanies(data)
-      })
-      .catch(() => {
-        if (active) setError('Unable to load companies. Please try again.')
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
+    const loadCompanies = async () => {
+      try {
+        const { data } = await api.get('/companies')
+
+        if (!Array.isArray(data)) {
+          throw new Error('Invalid response received from server.')
+        }
+
+        if (active) {
+          setCompanies(data)
+          setPageError('')
+        }
+      } catch (err) {
+        if (active) {
+          setPageError(
+            err.message === 'Invalid response received from server.'
+              ? err.message
+              : getErrorMessage(
+                  err,
+                  'Unable to load companies. Please try again.'
+                )
+          )
+        }
+      } finally {
+        if (active) {
+          setLoading(false)
+        }
+      }
+    }
+
+    loadCompanies()
 
     return () => {
       active = false
     }
   }, [])
 
-  const selectedCount = companies.filter(c =>
-    ['selected', 'offer received'].includes(c.applicationStatus.toLowerCase())
+  // Retry loading companies.
+  const handleRetry = async () => {
+    setLoading(true)
+    setPageError('')
+
+    try {
+      const { data } = await api.get('/companies')
+
+      if (!Array.isArray(data)) {
+        throw new Error('Invalid response received from server.')
+      }
+
+      setCompanies(data)
+    } catch (err) {
+      setPageError(
+        err.message === 'Invalid response received from server.'
+          ? err.message
+          : getErrorMessage(
+              err,
+              'Unable to load companies. Please try again.'
+            )
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const selectedCount = companies.filter(company =>
+    ['selected', 'offer received'].includes(
+      String(company.applicationStatus || '').toLowerCase()
+    )
   ).length
 
-  const activeCount = companies.filter(c =>
-    !['selected', 'offer received', 'rejected'].includes(c.applicationStatus.toLowerCase())
+  const activeCount = companies.filter(company =>
+    !['selected', 'offer received', 'rejected'].includes(
+      String(company.applicationStatus || '').toLowerCase()
+    )
   ).length
 
   const openAddModal = () => {
     setEditingCompany(null)
-    setFormData(emptyForm)
-    setError('')
+    setFormData({ ...emptyForm })
+    setFormError('')
+    setPageError('')
     setShowModal(true)
   }
 
   const openEditModal = (company) => {
     setEditingCompany(company)
+
     setFormData({
-      companyName: company.companyName,
-      applicationStatus: company.applicationStatus,
-      interviewRounds: company.interviewRounds
+      companyName: company.companyName || '',
+      applicationStatus: company.applicationStatus || 'Applied',
+      interviewRounds: company.interviewRounds ?? 0
     })
-    setError('')
+
+    setFormError('')
+    setPageError('')
     setShowModal(true)
   }
 
@@ -123,42 +227,73 @@ function CompanyTracker() {
 
     setShowModal(false)
     setEditingCompany(null)
-    setFormData(emptyForm)
-    setError('')
+    setFormData({ ...emptyForm })
+    setFormError('')
   }
 
   const handleChange = (e) => {
+    const { name, value } = e.target
+
     setFormData(previous => ({
       ...previous,
-      [e.target.name]: e.target.value
+      [name]: value
     }))
   }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
 
-    if (!formData.companyName.trim()) {
-      return setError('Please enter the company name.')
+    if (saving) return
+
+    const companyName = formData.companyName.trim()
+
+    if (!companyName) {
+      setFormError('Please enter the company name.')
+      return
     }
 
-    if (!formData.applicationStatus.trim()) {
-      return setError('Please select an application status.')
+    if (!formData.applicationStatus) {
+      setFormError('Please select an application status.')
+      return
+    }
+
+    if (
+      String(formData.interviewRounds).trim() === ''
+    ) {
+      setFormError('Please enter the number of interview rounds.')
+      return
     }
 
     const rounds = Number(formData.interviewRounds)
 
     if (!Number.isInteger(rounds) || rounds < 0) {
-      return setError('Interview rounds must be a whole number of 0 or more.')
+      setFormError(
+        'Interview rounds must be a whole number of 0 or more.'
+      )
+      return
+    }
+
+    // Prevent duplicate company names for the current user.
+    const duplicateCompany = companies.some(company =>
+      company.companyName?.trim().toLowerCase() ===
+        companyName.toLowerCase() &&
+      company.id !== editingCompany?.id
+    )
+
+    if (duplicateCompany) {
+      setFormError('This company has already been added.')
+      return
     }
 
     const payload = {
-      companyName: formData.companyName.trim(),
+      companyName,
       applicationStatus: formData.applicationStatus,
       interviewRounds: rounds
     }
 
     setSaving(true)
-    setError('')
+    setFormError('')
+    setPageError('')
 
     try {
       if (editingCompany) {
@@ -168,7 +303,9 @@ function CompanyTracker() {
         )
 
         setCompanies(previous =>
-          previous.map(c => c.id === editingCompany.id ? data : c)
+          previous.map(company =>
+            company.id === editingCompany.id ? data : company
+          )
         )
       } else {
         const { data } = await api.post('/companies', payload)
@@ -176,11 +313,18 @@ function CompanyTracker() {
         setCompanies(previous => [...previous, data])
       }
 
-      closeModal()
+      // Close the modal directly after a successful save.
+      // Do not call closeModal() while saving is still true.
+      setShowModal(false)
+      setEditingCompany(null)
+      setFormData({ ...emptyForm })
+      setFormError('')
     } catch (err) {
-      setError(
-        err.response?.data?.message ||
-        'Unable to save company. Please try again.'
+      setFormError(
+        getErrorMessage(
+          err,
+          'Unable to save company. Please try again.'
+        )
       )
     } finally {
       setSaving(false)
@@ -188,16 +332,32 @@ function CompanyTracker() {
   }
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this company?')) return
+    if (deletingId !== null) return
+
+    const confirmed = window.confirm(
+      'Are you sure you want to delete this company?'
+    )
+
+    if (!confirmed) return
+
+    setDeletingId(id)
+    setPageError('')
 
     try {
       await api.delete(`/companies/${id}`)
 
       setCompanies(previous =>
-        previous.filter(c => c.id !== id)
+        previous.filter(company => company.id !== id)
       )
-    } catch {
-      setError('Unable to delete company. Please try again.')
+    } catch (err) {
+      setPageError(
+        getErrorMessage(
+          err,
+          'Unable to delete company. Please try again.'
+        )
+      )
+    } finally {
+      setDeletingId(null)
     }
   }
 
@@ -212,6 +372,7 @@ function CompanyTracker() {
         </div>
 
         <button
+          type="button"
           style={styles.primaryButton}
           onClick={openAddModal}
         >
@@ -220,8 +381,21 @@ function CompanyTracker() {
         </button>
       </div>
 
-      {error && !showModal && (
-        <div style={styles.error}>{error}</div>
+      {pageError && (
+        <div style={styles.error}>
+          <span>{pageError}</span>
+
+          {!loading && (
+            <button
+              type="button"
+              style={styles.retryButton}
+              onClick={handleRetry}
+            >
+              <RefreshCw size={14} />
+              Retry
+            </button>
+          )}
+        </div>
       )}
 
       <div style={styles.statsGrid}>
@@ -270,7 +444,9 @@ function CompanyTracker() {
           <div style={styles.empty}>
             <Building2 size={38} />
             <h3>No companies added yet</h3>
-            <p>Click Add Company to record your first application.</p>
+            <p>
+              Click Add Company to record your first application.
+            </p>
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
@@ -282,8 +458,10 @@ function CompanyTracker() {
                     'Application Status',
                     'Interview Rounds',
                     'Actions'
-                  ].map(x => (
-                    <th style={styles.th} key={x}>{x}</th>
+                  ].map(item => (
+                    <th style={styles.th} key={item}>
+                      {item}
+                    </th>
                   ))}
                 </tr>
               </thead>
@@ -315,17 +493,24 @@ function CompanyTracker() {
                     <td style={styles.td}>
                       <div style={styles.actions}>
                         <button
+                          type="button"
                           style={styles.iconButton}
                           onClick={() => openEditModal(company)}
                           title="Edit company"
+                          disabled={deletingId !== null}
                         >
                           <Pencil size={16} />
                         </button>
 
                         <button
-                          style={styles.iconButton}
+                          type="button"
+                          style={{
+                            ...styles.iconButton,
+                            opacity: deletingId === company.id ? 0.5 : 1
+                          }}
                           onClick={() => handleDelete(company.id)}
                           title="Delete company"
+                          disabled={deletingId !== null}
                         >
                           <Trash2 size={16} />
                         </button>
@@ -342,9 +527,11 @@ function CompanyTracker() {
       {showModal && (
         <div
           style={styles.overlay}
-          onMouseDown={e =>
-            e.target === e.currentTarget && closeModal()
-          }
+          onMouseDown={e => {
+            if (e.target === e.currentTarget) {
+              closeModal()
+            }
+          }}
         >
           <div style={styles.modal}>
             <div style={styles.modalHeader}>
@@ -353,6 +540,7 @@ function CompanyTracker() {
               </h3>
 
               <button
+                type="button"
                 style={styles.closeButton}
                 onClick={closeModal}
                 disabled={saving}
@@ -362,22 +550,33 @@ function CompanyTracker() {
             </div>
 
             <form onSubmit={handleSubmit}>
-              <label style={styles.label}>Company Name</label>
+              <label style={styles.label}>
+                Company Name
+              </label>
+
               <input
                 style={styles.input}
+                type="text"
                 name="companyName"
                 placeholder="Enter company name"
                 value={formData.companyName}
                 onChange={handleChange}
+                maxLength={100}
                 required
+                disabled={saving}
               />
 
-              <label style={styles.label}>Application Status</label>
+              <label style={styles.label}>
+                Application Status
+              </label>
+
               <select
                 style={styles.input}
                 name="applicationStatus"
                 value={formData.applicationStatus}
                 onChange={handleChange}
+                required
+                disabled={saving}
               >
                 {statusOptions.map(status => (
                   <option key={status} value={status}>
@@ -386,7 +585,10 @@ function CompanyTracker() {
                 ))}
               </select>
 
-              <label style={styles.label}>Interview Rounds</label>
+              <label style={styles.label}>
+                Interview Rounds
+              </label>
+
               <input
                 style={styles.input}
                 type="number"
@@ -395,10 +597,14 @@ function CompanyTracker() {
                 step="1"
                 value={formData.interviewRounds}
                 onChange={handleChange}
+                required
+                disabled={saving}
               />
 
-              {error && (
-                <p style={styles.formError}>{error}</p>
+              {formError && (
+                <p style={styles.formError}>
+                  {formError}
+                </p>
               )}
 
               <div style={styles.modalActions}>
@@ -413,7 +619,10 @@ function CompanyTracker() {
 
                 <button
                   type="submit"
-                  style={styles.primaryButton}
+                  style={{
+                    ...styles.primaryButton,
+                    opacity: saving ? 0.7 : 1
+                  }}
                   disabled={saving}
                 >
                   {saving
@@ -609,12 +818,31 @@ const styles = {
   },
 
   error: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 10,
     background: 'rgba(212,141,145,0.2)',
     color: '#400D01',
     padding: 12,
     borderRadius: 8,
     marginBottom: 15,
     fontSize: 13
+  },
+
+  retryButton: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    padding: '6px 10px',
+    border: '1px solid rgba(64,13,1,0.25)',
+    borderRadius: 7,
+    background: '#FFFFFF',
+    color: '#400D01',
+    cursor: 'pointer',
+    fontSize: 12,
+    fontWeight: 600
   },
 
   overlay: {
