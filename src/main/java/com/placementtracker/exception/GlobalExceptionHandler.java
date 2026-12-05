@@ -5,6 +5,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -19,7 +21,9 @@ import jakarta.validation.ConstraintViolationException;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    // Common error response structure
+    private static final Logger logger =
+            LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
     private Map<String, Object> createErrorResponse(
             String message,
             HttpStatus status,
@@ -35,7 +39,6 @@ public class GlobalExceptionHandler {
         return response;
     }
 
-    // Handle @Valid request body validation errors
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<Map<String, Object>> handleRequestValidation(
             MethodArgumentNotValidException exception,
@@ -55,12 +58,9 @@ public class GlobalExceptionHandler {
 
         response.put("fieldErrors", errors);
 
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(response);
+        return ResponseEntity.badRequest().body(response);
     }
 
-    // Handle parameter and method-level validation errors
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<Map<String, Object>> handleConstraintViolation(
             ConstraintViolationException exception,
@@ -83,12 +83,9 @@ public class GlobalExceptionHandler {
 
         response.put("fieldErrors", errors);
 
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(response);
+        return ResponseEntity.badRequest().body(response);
     }
 
-    // Handle invalid arguments
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleIllegalArgument(
             IllegalArgumentException exception,
@@ -102,12 +99,9 @@ public class GlobalExceptionHandler {
                 request
         );
 
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(response);
+        return ResponseEntity.badRequest().body(response);
     }
 
-    // Handle malformed JSON requests
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, Object>> handleInvalidJson(
             HttpMessageNotReadableException exception,
@@ -119,16 +113,19 @@ public class GlobalExceptionHandler {
                 request
         );
 
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(response);
+        return ResponseEntity.badRequest().body(response);
     }
 
-    // Handle database constraint violations
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<Map<String, Object>> handleDatabaseError(
             DataIntegrityViolationException exception,
             HttpServletRequest request) {
+
+        logger.error(
+                "Database constraint error at {}",
+                request.getRequestURI(),
+                exception
+        );
 
         Map<String, Object> response = createErrorResponse(
                 "The operation could not be completed because of a database constraint.",
@@ -136,16 +133,20 @@ public class GlobalExceptionHandler {
                 request
         );
 
-        return ResponseEntity
-                .status(HttpStatus.CONFLICT)
-                .body(response);
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
     }
 
-    // Handle unexpected server errors
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleGeneralException(
             Exception exception,
             HttpServletRequest request) {
+
+        logger.error(
+                "Unexpected error at {} {}",
+                request.getMethod(),
+                request.getRequestURI(),
+                exception
+        );
 
         Map<String, Object> response = createErrorResponse(
                 "An unexpected server error occurred. Please try again later.",
