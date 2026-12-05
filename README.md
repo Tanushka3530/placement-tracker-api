@@ -1,228 +1,105 @@
 # Placement Preparation Tracker
 
-A full-stack web application designed to help students organize, manage, and track their placement preparation activities. The application combines a **React.js frontend** with a **Java Spring Boot REST API** and **MySQL database** to provide a centralized platform for monitoring preparation progress.
+A full-stack web application designed to help students organize and track their placement preparation activities in one place.
 
-## Project Overview
-
-Placement Preparation Tracker helps students manage their technical preparation, track daily study activities, monitor DSA problem-solving progress, and maintain company application details.
-
-The application provides an interactive dashboard to view overall preparation progress and uses REST APIs to communicate between the frontend and backend.
-
-## Technology Stack
-
-### Frontend
-- **Library:** React.js
-- **Build Tool:** Vite
-- **HTTP Client:** Axios
-- **Icons:** Lucide React
-- **Charts:** Recharts
-
-### Backend
-- **Programming Language:** Java 25
-- **Framework:** Spring Boot 4.2.0
-- **Database:** MySQL 8
-- **ORM:** Spring Data JPA / Hibernate
-- **API Architecture:** RESTful APIs
-- **Data Format:** JSON
-- **Build Tool:** Maven
-
-### Development Tools
-- Postman – API testing
-- Git and GitHub – Version control
-- VS Code / IntelliJ IDEA – Development
+The application allows users to manage their technical subjects, DSA practice, daily study sessions and company applications. It also supports multiple users with secure authentication and individual data management.
 
 ## Features
 
-### 1. Dashboard
-Provides an overview of placement preparation progress, including:
-- Total subjects.
-- Total DSA problems.
-- Solved and unsolved problems.
-- Solved problem percentage.
-- Total study hours.
-- Total companies tracked.
-- Visual representation of preparation progress.
+### User Authentication
+- User registration and login.
+- JWT-based authentication.
+- Secure access to protected API endpoints.
+- Individual data isolation for every user.
 
-### 2. Subject Tracker
-- Add new subjects.
-- View all subjects.
-- Retrieve individual subject details.
-- Update and delete subjects.
+### Dashboard
+- Overview of placement preparation progress.
+- Subject, DSA, study session and company statistics.
+- Getting Started checklist for new users.
+- Personalized dashboard based on user activity.
+
+### Subject Tracker
+- Add, update and delete subjects.
 - Track total and completed topics.
+- Monitor subject-wise preparation progress.
 
-### 3. DSA Problem Tracker
-- Add coding problems.
-- Store problem name, topic, and difficulty.
+### DSA Tracker
+- Record coding problems.
+- Organize problems by topic and difficulty.
 - Track solved and unsolved problems.
-- Update and delete problem records.
 
-### 4. Daily Study Tracker
+### Study Tracker
 - Record daily study sessions.
-- Store study date, hours, and activity.
-- View and update study records.
-- Delete study sessions.
-- Monitor overall study hours.
+- Track study hours and activities.
+- View study progress and weekly statistics.
 
-### 5. Company Application Tracker
-- Add companies.
+### Company Tracker
+- Maintain a list of companies.
 - Track application status.
-- Maintain the number of interview rounds.
-- Update and delete company records.
+- Record interview rounds.
 
-### 6. Backend Validation and Exception Handling
-- Validates incoming request data.
-- Handles missing or invalid IDs.
-- Returns appropriate HTTP error responses.
-- Uses a centralized global exception handler.
+## Technology Stack
 
-## Project Architecture
+| Category | Technologies |
+|---|---|
+| Frontend | React.js, Vite, JavaScript, CSS |
+| Backend | Java 25, Spring Boot 4.2.0 |
+| Database | MySQL 8 |
+| ORM | Spring Data JPA, Hibernate |
+| Authentication | Spring Security, JWT |
+| API | RESTful APIs, JSON |
+| Build Tool | Maven |
+| API Testing | Postman |
+| Version Control | Git, GitHub |
 
-The application follows a layered backend architecture with a React frontend communicating through REST APIs.
+## Project Structure
 
 ```text
-             React Frontend
-                   |
-                   v
-              Axios Client
-                   |
-                   v
-             REST Controllers
-                   |
-                   v
-              Service Layer
-                   |
-                   v
-            Repository Layer
-                   |
-                   v
-             MySQL Database
+placement-tracker-api/
+│
+├── frontend/
+│   ├── src/
+│   │   ├── AuthGate.jsx
+│   │   ├── Login.jsx
+│   │   ├── Register.jsx
+│   │   ├── App.jsx
+│   │   ├── Subjects.jsx
+│   │   ├── DsaTracker.jsx
+│   │   ├── StudyTracker.jsx
+│   │   ├── CompanyTracker.jsx
+│   │   └── api.js
+│   ├── package.json
+│   └── index.html
+│
+├── src/
+│   ├── main/
+│   │   ├── java/com/placementtracker/
+│   │   │   ├── config/
+│   │   │   ├── controller/
+│   │   │   ├── dto/
+│   │   │   ├── entity/
+│   │   │   ├── exception/
+│   │   │   ├── repository/
+│   │   │   └── service/
+│   │   └── resources/
+│   │       └── application.properties
+│   └── test/
+│
+├── pom.xml
+└── README.md
 ```
 
-### Backend Layer Responsibilities
+## Prerequisites
 
-- **Controller:** Handles HTTP requests and responses.
-- **Service:** Contains application business logic.
-- **Repository:** Communicates with the database using Spring Data JPA.
-- **Entity:** Represents database tables.
-- **DTO:** Transfers dashboard response data.
-- **Exception:** Handles application validation errors centrally.
-
-### Frontend Responsibilities
-
-- **React:** Builds the user interface using reusable components.
-- **Vite:** Provides the frontend development environment.
-- **Axios:** Sends HTTP requests to the Spring Boot backend.
-- **Lucide React:** Provides interface icons.
-- **Recharts:** Displays preparation progress through charts.
-
-## API Endpoints
-
-Backend Base URL: `http://localhost:8080`
-
-| Module | Method | Endpoint | Description |
-|---|---|---|---|
-| Test | GET | `/api/test` | Check API status |
-| Subjects | POST | `/api/subjects` | Add subject |
-| Subjects | GET | `/api/subjects` | Get all subjects |
-| Subjects | GET | `/api/subjects/{id}` | Get subject by ID |
-| Subjects | PUT | `/api/subjects/{id}` | Update subject |
-| Subjects | DELETE | `/api/subjects/{id}` | Delete subject |
-| DSA | POST | `/api/dsa` | Add DSA problem |
-| DSA | GET | `/api/dsa` | Get all problems |
-| DSA | GET | `/api/dsa/{id}` | Get problem by ID |
-| DSA | PUT | `/api/dsa/{id}` | Update problem |
-| DSA | DELETE | `/api/dsa/{id}` | Delete problem |
-| Study | POST | `/api/study` | Add study session |
-| Study | GET | `/api/study` | Get all sessions |
-| Study | GET | `/api/study/{id}` | Get session by ID |
-| Study | PUT | `/api/study/{id}` | Update session |
-| Study | DELETE | `/api/study/{id}` | Delete session |
-| Companies | POST | `/api/companies` | Add company |
-| Companies | GET | `/api/companies` | Get all companies |
-| Companies | GET | `/api/companies/{id}` | Get company by ID |
-| Companies | PUT | `/api/companies/{id}` | Update company |
-| Companies | DELETE | `/api/companies/{id}` | Delete company |
-| Dashboard | GET | `/api/dashboard` | Get preparation summary |
-
-## Sample API Requests
-
-### Add a Subject
-
-**POST** `/api/subjects`
-
-```json
-{
-  "name": "Java",
-  "totalTopics": 20,
-  "completedTopics": 12
-}
-```
-
-### Add a DSA Problem
-
-**POST** `/api/dsa`
-
-```json
-{
-  "problemName": "Two Sum",
-  "topic": "Arrays",
-  "difficulty": "Easy",
-  "solved": true
-}
-```
-
-### Add a Study Session
-
-**POST** `/api/study`
-
-```json
-{
-  "studyDate": "2026-11-28",
-  "hours": 2.5,
-  "activity": "Java and DSA"
-}
-```
-
-### Add a Company
-
-**POST** `/api/companies`
-
-```json
-{
-  "companyName": "Mivada",
-  "applicationStatus": "Applied",
-  "interviewRounds": 1
-}
-```
-
-### Get Dashboard Data
-
-**GET** `/api/dashboard`
-
-Example response:
-
-```json
-{
-  "solvedPercentage": 50.0,
-  "solvedProblems": 2,
-  "totalCompanies": 3,
-  "totalDsaProblems": 4,
-  "totalStudyHours": 7.0,
-  "totalSubjects": 3
-}
-```
-
-## Installation and Setup
-
-### Prerequisites
-
-Make sure the following are installed:
+Install the following before running the project:
 
 - Java JDK 25
+- Maven 3.10 or compatible version
 - MySQL Server 8
 - Node.js and npm
 - Git
-- Postman (optional, for API testing)
+
+## Installation and Setup
 
 ### 1. Clone the Repository
 
@@ -230,27 +107,23 @@ Make sure the following are installed:
 git clone https://github.com/Tanushka3530/placement-tracker-api.git
 ```
 
-### 2. Navigate to the Project Folder
+Navigate into the project:
 
 ```bash
 cd placement-tracker-api
 ```
 
-### 3. Create the MySQL Database
+### 2. Configure the MySQL Database
 
-Open MySQL Workbench or MySQL command line and execute:
+Start MySQL and execute:
 
 ```sql
 CREATE DATABASE placement_tracker;
 ```
 
-### 4. Configure Database Connection
-
-Open:
+Update the database configuration in:
 
 `src/main/resources/application.properties`
-
-Configure the database settings:
 
 ```properties
 spring.application.name=placement-tracker-api
@@ -264,83 +137,96 @@ spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
 spring.jpa.hibernate.ddl-auto=update
 spring.jpa.show-sql=true
 spring.jpa.properties.hibernate.format_sql=true
+
+jwt.secret=${JWT_SECRET}
+jwt.expiration=86400000
 ```
 
-Set your `DB_PASSWORD` environment variable.
+### 3. Configure Environment Variables
 
-For Windows PowerShell:
+Set your MySQL password and JWT secret before starting the backend.
 
-```powershell
-$env:DB_PASSWORD="YOUR_MYSQL_PASSWORD"
+On Windows CMD:
+
+```cmd
+set "DB_PASSWORD=your_mysql_password"
+set "JWT_SECRET=your_long_random_secret"
 ```
 
-Never commit your actual database password.
+Replace the placeholders with your own values.
 
-### 5. Run the Backend
+Do not upload actual passwords or JWT secrets to GitHub.
 
-For Windows:
+### 4. Run the Backend
 
-```powershell
-.\mvnw.cmd spring-boot:run
+From the main project directory:
+
+```bash
+mvn spring-boot:run
 ```
 
-The backend will start at:
+The backend will run at:
 
 `http://localhost:8080`
 
-### 6. Run the Frontend
+### 5. Run the Frontend
 
-Open another terminal and navigate to the frontend directory:
+Open another terminal:
 
 ```bash
 cd frontend
-```
-
-Install the required dependencies:
-
-```bash
 npm install
-```
-
-Start the Vite development server:
-
-```bash
 npm run dev
 ```
 
-The frontend will be available at:
+The frontend will run at:
 
-`http://localhost:5173/`
+`http://localhost:5173`
 
-Make sure the backend is running before using the frontend features that require API communication.
+Open the frontend URL in your browser to use the application.
 
-## Database Tables
+## API Endpoints
 
-The application uses the following MySQL tables:
+The backend exposes REST APIs for the following modules:
 
-- `subject`
-- `dsa_problem`
-- `study_session`
-- `company`
+| Module | Endpoint | Operations |
+|---|---|---|
+| Authentication | `/api/auth/register` | Register |
+| Authentication | `/api/auth/login` | Login |
+| User | `/api/users/me` | Get current user |
+| Dashboard | `/api/dashboard` | Get dashboard statistics |
+| Subjects | `/api/subjects` | CRUD operations |
+| DSA | `/api/dsa` | CRUD operations |
+| Study | `/api/study` | CRUD operations |
+| Companies | `/api/companies` | CRUD operations |
+| Test | `/api/test` | API health check |
 
-Tables are created and updated automatically through Hibernate based on the entity classes.
+Protected endpoints require a valid JWT token.
+
+## Security and Data Management
+
+- JWT-based authentication for protected resources.
+- Spring Security for API access control.
+- User-specific data associations.
+- Each authenticated user can access and manage their own preparation records.
+- Environment variables are used for sensitive configuration.
 
 ## Future Enhancements
 
-- User authentication and authorization.
-- Cloud deployment.
-- Improved analytics and preparation insights.
-- Additional progress tracking features.
+- Progress analytics and visual reports.
+- Calendar-based study planning.
+- Placement preparation reminders.
+- Exportable progress reports.
+- Additional interview preparation modules.
 
 ## Author
 
 **Tanushka Kodale**
 
-B.Tech – Information Technology  
-B V Raju Institute of Technology (BVRIT)
+B.Tech – Information Technology
 
 GitHub: [Tanushka3530](https://github.com/Tanushka3530)
 
-## License
+---
 
-This project is developed for educational and learning purposes.
+*Built to make placement preparation more organized, measurable and consistent.*
